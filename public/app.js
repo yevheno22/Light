@@ -25,7 +25,8 @@ const state = {
   hasUserSelection: Boolean(initialSaved),
   selectedQueues: initialSaved || ['1.1'],
   focusedQueue: (initialSaved && initialSaved[0]) || '1.1',
-  selectedDate: null,
+  selectedDate: 'next24',
+  viewMode: localStorage.getItem('hoe_view_mode') || 'grid',
 };
 
 const els = {
@@ -41,7 +42,9 @@ const els = {
   dayTabs: document.getElementById('dayTabs'),
   activeQueueTabs: document.getElementById('activeQueueTabs'),
   daySummary: document.getElementById('daySummary'),
+  viewToggle: document.getElementById('viewToggle'),
   hourBlocksGrid: document.getElementById('hourBlocksGrid'),
+  clockView: document.getElementById('clockView'),
   compareSection: document.getElementById('compareSection'),
   compareRows: document.getElementById('compareRows'),
   compareDiff: document.getElementById('compareDiff'),
@@ -182,13 +185,19 @@ function renderDayTabs() {
   const todayIso = formatLocalIsoDate(new Date());
   const tomorrowIso = addDaysIso(todayIso, 1);
 
-  if (!state.selectedDate || !days.some((d) => d.date === state.selectedDate)) {
-    const todayMatch = days.find((d) => d.date === todayIso);
-    const futureMatch = days.find((d) => d.date >= todayIso);
-    state.selectedDate = (todayMatch || futureMatch || days[days.length - 1])?.date || null;
+  if (!state.selectedDate || (state.selectedDate !== 'next24' && !days.some((d) => d.date === state.selectedDate))) {
+    state.selectedDate = 'next24';
   }
 
   els.dayTabs.innerHTML = '';
+
+  const next24Btn = document.createElement('button');
+  next24Btn.type = 'button';
+  next24Btn.className = `day-tab${state.selectedDate === 'next24' ? ' active' : ''}`;
+  next24Btn.textContent = 'Найближчі 24 год';
+  next24Btn.addEventListener('click', () => selectDate('next24'));
+  els.dayTabs.appendChild(next24Btn);
+
   for (const day of days) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -331,6 +340,16 @@ function buildStatusCardElement(queueId, nowMs) {
 
     cTimer.textContent = formatCountdown(remainingSec);
 
+    const totalMs = Math.max(1, current.endMs - current.startMs);
+    const pct = Math.min(100, Math.max(0, ((nowMs - current.startMs) / totalMs) * 100));
+    const progressWrap = document.createElement('div');
+    progressWrap.className = 'status-progress';
+    const progressFill = document.createElement('div');
+    progressFill.className = 'status-progress-fill';
+    progressFill.style.width = `${pct.toFixed(1)}%`;
+    progressWrap.appendChild(progressFill);
+    countdownBox.appendChild(progressWrap);
+
     if (nextSeg) {
       const nextDuration = Math.round((nextSeg.endMs - nextSeg.startMs) / 60000);
       const nextStartStr = formatTimeFromMs(nextSeg.startMs);
@@ -347,8 +366,8 @@ function buildStatusCardElement(queueId, nowMs) {
   main.appendChild(headline);
   main.appendChild(subtext);
 
-  countdownBox.appendChild(cLabel);
-  countdownBox.appendChild(cTimer);
+  countdownBox.insertBefore(cTimer, countdownBox.firstChild);
+  countdownBox.insertBefore(cLabel, countdownBox.firstChild);
   countdownBox.appendChild(cNext);
 
   card.appendChild(main);
@@ -406,65 +425,192 @@ function renderLiveStatus() {
   else if (anyOff) els.headerDot.classList.add('is-off');
 }
 
-function renderDaySchedule() {
-  const day = state.schedule?.days?.find((d) => d.date === state.selectedDate);
-  if (!day) return;
+function getHoursForDate(dateKey, queueId, now) {
+  if (dateKey === 'next24') {
+    const segs = buildContinuousSegments(queueId);
+    const startHour = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), 0, 0, 0).getTime();
+    const hours = [];
+    for (let i = 0; i < 24; i++) {
+      const slotStart = startHour + i * 3600000;
+      const slotEnd = slotStart + 3600000;
+      const mid = slotStart + 1800000;
+      const match = segs.find((s) => mid >= s.startMs && mid < s.endMs);
+      const dt = new Date(slotStart);
+      hours.push({
+        hour: dt.getHours(),
+        isOff: match ? !match.isOn : false,
+        hasData: Boolean(match),
+        isNow: i === 0,
+        isPast: false,
+        title: `${String(dt.getHours()).padStart(2, '0')}:00–${String((dt.getHours() + 1) % 24).padStart(2, '0')}:00 · ${match ? (match.isOn ? 'Світло є' : 'Відключення') : 'Немає даних'}`,
+      });
+    }
 
-  const q = day.queues[state.focusedQueue];
-  if (!q) return;
+    const windowStart = now.getTime();
+    const windowEnd = windowStart + 24 * 3600000;
+    const chronoSegs = segs
+      .filter((s) => s.endMs > windowStart && s.startMs < windowEnd)
+      .map((s) => {
+        const clampedStart = Math.max(s.startMs, windowStart);
+        const clampedEnd = Math.min(s.endMs, windowEnd);
+        return {
+          start: formatTimeFromMs(clampedStart),
+          end: formatTimeFromMs(clampedEnd),
+          startMin: Math.round((clampedStart - windowStart) / 60000),
+          endMin: Math.round((clampedEnd - windowStart) / 60000),
+          isOn: s.isOn,
+          isCurrent: now.getTime() >= clampedStart && now.getTime() < clampedEnd,
+          isPast: false,
+        };
+      });
 
-  const totalOffMin = q.off.reduce((acc, iv) => acc + (iv.endMin - iv.startMin), 0);
-  const totalOnMin = 1440 - totalOffMin;
+    return { hours, chronoSegs, isNext24: true, day: null };
+  }
 
-  els.totalOnBadge.textContent = `Світло: ${formatDurationMinutes(totalOnMin)}`;
-  els.totalOffBadge.textContent = `Без світла: ${formatDurationMinutes(totalOffMin)}`;
-  els.daySummary.textContent = `Підчерга ${state.focusedQueue} · зі світлом ${formatDurationMinutes(totalOnMin)} / без світла ${formatDurationMinutes(totalOffMin)}`;
+  const day = state.schedule?.days?.find((d) => d.date === dateKey);
+  if (!day) return null;
+  const q = day.queues[queueId];
+  if (!q) return null;
 
-  const now = new Date();
   const todayIso = formatLocalIsoDate(now);
   const isToday = day.date === todayIso;
-  const nowMinutes = now.getHours() * 60 + now.getMinutes();
   const currentHour = now.getHours();
+  const nowMinutes = currentHour * 60 + now.getMinutes();
 
-  // 24-hour readable block grid (with explicit hour numbers)
-  els.hourBlocksGrid.innerHTML = '';
+  const hours = [];
   for (let h = 0; h < 24; h++) {
     const hourStart = h * 60;
     const hourEnd = (h + 1) * 60;
     const isOff = q.off.some((iv) => iv.startMin < hourEnd && iv.endMin > hourStart);
-    const isNow = isToday && h === currentHour;
-    const isPast = isToday && h < currentHour;
-
-    const cell = document.createElement('div');
-    cell.className = `hour-cell ${isOff ? 'is-off' : 'is-on'}${isNow ? ' is-now' : ''}${isPast ? ' is-past' : ''}`;
-    cell.title = `${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00 · ${isOff ? 'Відключення' : 'Світло є'}`;
-
-    const num = document.createElement('span');
-    num.className = 'hour-cell-num';
-    num.textContent = String(h).padStart(2, '0');
-
-    cell.appendChild(num);
-    els.hourBlocksGrid.appendChild(cell);
+    hours.push({
+      hour: h,
+      isOff,
+      hasData: true,
+      isNow: isToday && h === currentHour,
+      isPast: isToday && h < currentHour,
+      title: `${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00 · ${isOff ? 'Відключення' : 'Світло є'}`,
+    });
   }
 
-  // Unified chronological schedule list
-  const segs = [
+  const chronoSegs = [
     ...q.on.map((iv) => ({ ...iv, isOn: true })),
     ...q.off.map((iv) => ({ ...iv, isOn: false })),
-  ].sort((a, b) => a.startMin - b.startMin);
+  ]
+    .sort((a, b) => a.startMin - b.startMin)
+    .map((seg) => ({
+      ...seg,
+      isCurrent: isToday && nowMinutes >= seg.startMin && nowMinutes < seg.endMin,
+      isPast: isToday && seg.endMin <= nowMinutes,
+    }));
 
-  renderChronologyList(segs, isToday, nowMinutes);
-  renderCompareTimelines(day, isToday, nowMinutes);
+  return { hours, chronoSegs, isNext24: false, isToday, nowMinutes, day };
 }
 
-function renderChronologyList(segs, isToday, nowMinutes) {
+function renderClockView(hours, totalOnMin, queueId) {
+  const cx = 120;
+  const cy = 120;
+  const r = 84;
+  const strokeW = 28;
+  const labelR = 110;
+
+  const polar = (radius, angleDeg) => {
+    const rad = ((angleDeg - 90) * Math.PI) / 180;
+    return { x: cx + radius * Math.cos(rad), y: cy + radius * Math.sin(rad) };
+  };
+
+  let paths = '';
+  for (let i = 0; i < 24; i++) {
+    const slot = hours[i];
+    const startDeg = i * 15 + 0.7;
+    const endDeg = (i + 1) * 15 - 0.7;
+    const p1 = polar(r, startDeg);
+    const p2 = polar(r, endDeg);
+    const color = !slot.hasData
+      ? '#334155'
+      : slot.isOff
+      ? 'rgba(239, 68, 68, 0.85)'
+      : 'rgba(34, 197, 94, 0.75)';
+    const opacity = slot.isPast ? '0.45' : '1';
+    paths += `<path d="M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} A ${r} ${r} 0 0 1 ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}" fill="none" stroke="${color}" stroke-width="${strokeW}" stroke-opacity="${opacity}"><title>${slot.title}</title></path>`;
+
+    if (slot.isNow) {
+      const np1 = polar(r - strokeW / 2 - 3, i * 15);
+      const np2 = polar(r + strokeW / 2 + 3, i * 15);
+      paths += `<line x1="${np1.x.toFixed(1)}" y1="${np1.y.toFixed(1)}" x2="${np2.x.toFixed(1)}" y2="${np2.y.toFixed(1)}" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>`;
+    }
+
+    if (i % 3 === 0) {
+      const lp = polar(labelR, i * 15);
+      paths += `<text x="${lp.x.toFixed(1)}" y="${lp.y.toFixed(1)}" fill="#93a1b8" font-size="10" font-weight="600" text-anchor="middle" dominant-baseline="central">${String(slot.hour).padStart(2, '0')}</text>`;
+    }
+  }
+
+  const centerText = `
+    <text x="${cx}" y="${cy - 8}" fill="#eef2f8" font-size="15" font-weight="700" text-anchor="middle">${queueId}</text>
+    <text x="${cx}" y="${cy + 12}" fill="#86efac" font-size="11" font-weight="600" text-anchor="middle">${formatDurationMinutes(totalOnMin)} світла</text>
+  `;
+
+  els.clockView.innerHTML = `<svg class="clock-svg" viewBox="0 0 240 240">${paths}${centerText}</svg>`;
+}
+
+function renderDaySchedule() {
+  const now = new Date();
+  const data = getHoursForDate(state.selectedDate, state.focusedQueue, now);
+  if (!data) return;
+
+  const { hours, chronoSegs, isNext24, day } = data;
+  const totalOffMin = chronoSegs.filter((s) => !s.isOn).reduce((acc, iv) => acc + (iv.endMin - iv.startMin), 0);
+  const totalOnMin = chronoSegs.filter((s) => s.isOn).reduce((acc, iv) => acc + (iv.endMin - iv.startMin), 0);
+
+  els.totalOnBadge.textContent = `Світло: ${formatDurationMinutes(totalOnMin)}`;
+  els.totalOffBadge.textContent = `Без світла: ${formatDurationMinutes(totalOffMin)}`;
+  els.daySummary.textContent = isNext24
+    ? `Підчерга ${state.focusedQueue} · наступні 24 год`
+    : `Підчерга ${state.focusedQueue} · зі світлом ${formatDurationMinutes(totalOnMin)} / без світла ${formatDurationMinutes(totalOffMin)}`;
+
+  if (els.viewToggle) {
+    els.viewToggle.querySelectorAll('.view-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.view === state.viewMode);
+    });
+  }
+
+  if (state.viewMode === 'clock') {
+    els.hourBlocksGrid.classList.add('hidden');
+    els.clockView.classList.remove('hidden');
+    renderClockView(hours, totalOnMin, state.focusedQueue);
+  } else {
+    els.clockView.classList.add('hidden');
+    els.hourBlocksGrid.classList.remove('hidden');
+    els.hourBlocksGrid.innerHTML = '';
+    for (const slot of hours) {
+      const cell = document.createElement('div');
+      const stateCls = !slot.hasData ? '' : slot.isOff ? 'is-off' : 'is-on';
+      cell.className = `hour-cell ${stateCls}${slot.isNow ? ' is-now' : ''}${slot.isPast ? ' is-past' : ''}`;
+      cell.title = slot.title;
+
+      const num = document.createElement('span');
+      num.className = 'hour-cell-num';
+      num.textContent = String(slot.hour).padStart(2, '0');
+      cell.appendChild(num);
+      els.hourBlocksGrid.appendChild(cell);
+    }
+  }
+
+  renderChronologyList(chronoSegs);
+
+  const compareDay = day || state.schedule?.days?.find((d) => d.date === formatLocalIsoDate(now)) || state.schedule?.days?.[state.schedule.days.length - 1];
+  if (compareDay) {
+    const todayIso = formatLocalIsoDate(now);
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+    renderCompareTimelines(compareDay, compareDay.date === todayIso, nowMinutes);
+  }
+}
+
+function renderChronologyList(segs) {
   els.chronologyList.innerHTML = '';
   for (const seg of segs) {
-    const isCurrent = isToday && nowMinutes >= seg.startMin && nowMinutes < seg.endMin;
-    const isPast = isToday && seg.endMin <= nowMinutes;
-
     const li = document.createElement('li');
-    li.className = `chrono-item ${seg.isOn ? 'is-on' : 'is-off'}${isCurrent ? ' is-current' : ''}${isPast ? ' is-past' : ''}`;
+    li.className = `chrono-item ${seg.isOn ? 'is-on' : 'is-off'}${seg.isCurrent ? ' is-current' : ''}${seg.isPast ? ' is-past' : ''}`;
 
     const left = document.createElement('div');
     left.className = 'chrono-left';
@@ -475,7 +621,7 @@ function renderChronologyList(segs, isToday, nowMinutes) {
 
     const status = document.createElement('span');
     status.className = 'chrono-status';
-    status.textContent = `${seg.isOn ? 'Світло є' : 'Відключення'}${isCurrent ? ' · зараз' : ''}`;
+    status.textContent = `${seg.isOn ? 'Світло є' : 'Відключення'}${seg.isCurrent ? ' · зараз' : ''}`;
 
     left.appendChild(time);
     left.appendChild(status);
@@ -601,12 +747,14 @@ function buildCompareRow(labelText, segs, isToday, nowMinutes, isSummary) {
 }
 
 function renderMatrix() {
-  const day = state.schedule?.days?.find((d) => d.date === state.selectedDate);
+  const now = new Date();
+  const todayIso = formatLocalIsoDate(now);
+  const targetDate = state.selectedDate === 'next24' ? todayIso : state.selectedDate;
+  const day = state.schedule?.days?.find((d) => d.date === targetDate) || state.schedule?.days?.[state.schedule.days.length - 1];
   if (!day) return;
 
   els.matrixDateLabel.textContent = day.dateDisplay;
-  const now = new Date();
-  const isToday = day.date === formatLocalIsoDate(now);
+  const isToday = day.date === todayIso;
   const currentHour = now.getHours();
 
   const table = els.matrixTable;
@@ -738,6 +886,16 @@ if (els.resetQueuesBtn) {
     e.preventDefault();
     e.stopPropagation();
     resetToDefaultQueues();
+  });
+}
+
+if (els.viewToggle) {
+  els.viewToggle.addEventListener('click', (e) => {
+    const btn = e.target.closest('.view-btn');
+    if (!btn) return;
+    state.viewMode = btn.dataset.view;
+    localStorage.setItem('hoe_view_mode', state.viewMode);
+    renderDaySchedule();
   });
 }
 

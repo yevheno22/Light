@@ -60,9 +60,16 @@
         <div class="day-tabs" id="dayTabs"></div>
         <div class="active-queue-tabs" id="activeQueueTabs"></div>
       </div>
-      <div class="day-summary" id="daySummary"></div>
+      <div class="day-summary-row">
+        <div class="day-summary" id="daySummary"></div>
+        <div class="view-toggle" id="viewToggle">
+          <button type="button" class="view-btn active" data-view="grid">Сітка</button>
+          <button type="button" class="view-btn" data-view="clock">Циферблат</button>
+        </div>
+      </div>
 
       <div class="hour-blocks-grid" id="hourBlocksGrid"></div>
+      <div class="clock-view hidden" id="clockView"></div>
 
       <div class="compare-section hidden" id="compareSection">
         <div class="compare-header">

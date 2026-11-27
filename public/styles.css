@@ -180,7 +180,7 @@ h3 {
 }
 
 .hidden {
-  display: none;
+  display: none !important;
 }
 
 .card {
@@ -366,6 +366,80 @@ h3 {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   margin: 4px 0;
+}
+
+.status-progress {
+  width: 100%;
+  height: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  overflow: hidden;
+  margin: 8px 0 6px;
+}
+
+.status-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.4s ease;
+}
+
+.status-card.is-on .status-progress-fill {
+  background: var(--on);
+}
+
+.status-card.is-off .status-progress-fill {
+  background: var(--off);
+}
+
+.day-summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.day-summary-row .day-summary {
+  margin-bottom: 0;
+}
+
+.view-toggle {
+  display: inline-flex;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.view-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.view-btn.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.clock-view {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.clock-svg {
+  width: 230px;
+  height: 230px;
+  max-width: 100%;
 }
 
 .countdown-next {
