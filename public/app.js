@@ -47,7 +47,6 @@ const els = {
   clockView: document.getElementById('clockView'),
   compareSection: document.getElementById('compareSection'),
   compareRows: document.getElementById('compareRows'),
-  compareDiff: document.getElementById('compareDiff'),
   chronologyList: document.getElementById('chronologyList'),
   totalOnBadge: document.getElementById('totalOnBadge'),
   totalOffBadge: document.getElementById('totalOffBadge'),
@@ -597,13 +596,7 @@ function renderDaySchedule() {
   }
 
   renderChronologyList(chronoSegs);
-
-  const compareDay = day || state.schedule?.days?.find((d) => d.date === formatLocalIsoDate(now)) || state.schedule?.days?.[state.schedule.days.length - 1];
-  if (compareDay) {
-    const todayIso = formatLocalIsoDate(now);
-    const nowMinutes = now.getHours() * 60 + now.getMinutes();
-    renderCompareTimelines(compareDay, compareDay.date === todayIso, nowMinutes);
-  }
+  renderCompareTimelines(now, isNext24, day);
 }
 
 function renderChronologyList(segs) {
@@ -636,7 +629,7 @@ function renderChronologyList(segs) {
   }
 }
 
-function renderCompareTimelines(day, isToday, nowMinutes) {
+function renderCompareTimelines(now, isNext24, day) {
   if (!els.compareSection || !els.compareRows) return;
 
   if (state.selectedQueues.length < 2) {
@@ -648,102 +641,99 @@ function renderCompareTimelines(day, isToday, nowMinutes) {
   els.compareSection.classList.remove('hidden');
   els.compareRows.innerHTML = '';
 
-  const points = new Set([0, 1440]);
+  const nowMs = now.getTime();
+  let windowStartMs;
+  let windowEndMs;
+
+  if (isNext24) {
+    windowStartMs = nowMs;
+    windowEndMs = nowMs + 24 * 3600000;
+  } else {
+    const targetDay = day || state.schedule?.days?.find((d) => d.date === formatLocalIsoDate(now)) || state.schedule?.days?.[state.schedule.days.length - 1];
+    if (!targetDay) return;
+    const [y, m, d] = targetDay.date.split('-').map(Number);
+    windowStartMs = new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
+    windowEndMs = windowStartMs + 24 * 3600000;
+  }
+
+  const queueSegments = new Map();
+  const boundaries = new Set([windowStartMs, windowEndMs]);
+
   for (const sq of state.selectedQueues) {
-    const q = day.queues[sq];
-    if (!q) continue;
-    for (const iv of q.off) {
-      points.add(iv.startMin);
-      points.add(iv.endMin);
+    const segs = buildContinuousSegments(sq).filter((s) => s.endMs > windowStartMs && s.startMs < windowEndMs);
+    queueSegments.set(sq, segs);
+    for (const s of segs) {
+      boundaries.add(Math.max(windowStartMs, s.startMs));
+      boundaries.add(Math.min(windowEndMs, s.endMs));
     }
   }
-  const sortedPoints = Array.from(points).sort((a, b) => a - b);
 
-  // Build individual queue rows
-  for (const sq of state.selectedQueues) {
-    const q = day.queues[sq];
-    if (!q) continue;
-    const segs = [
-      ...q.on.map((iv) => ({ ...iv, cls: 'seg-on', label: 'Світло є' })),
-      ...q.off.map((iv) => ({ ...iv, cls: 'seg-off', label: 'Відключення' })),
-    ].sort((a, b) => a.startMin - b.startMin);
+  const sortedPoints = Array.from(boundaries).sort((a, b) => a - b);
+  const merged = [];
 
-    els.compareRows.appendChild(buildCompareRow(sq, segs, isToday, nowMinutes, false));
-  }
-
-  // Build combined intersection row
-  const summarySegs = [];
   for (let i = 0; i < sortedPoints.length - 1; i++) {
-    const startMin = sortedPoints[i];
-    const endMin = sortedPoints[i + 1];
-    if (endMin <= startMin) continue;
+    const startMs = sortedPoints[i];
+    const endMs = sortedPoints[i + 1];
+    if (endMs <= startMs) continue;
 
-    const mid = (startMin + endMin) / 2;
-    let onCount = 0;
+    const mid = (startMs + endMs) / 2;
+    const onQueues = [];
+    const offQueues = [];
+
     for (const sq of state.selectedQueues) {
-      const q = day.queues[sq];
-      const isOff = q?.off.some((iv) => mid >= iv.startMin && mid < iv.endMin);
-      if (!isOff) onCount++;
+      const seg = (queueSegments.get(sq) || []).find((s) => mid >= s.startMs && mid < s.endMs);
+      if (!seg || seg.isOn) onQueues.push(sq);
+      else offQueues.push(sq);
     }
 
-    let cls = 'seg-off';
-    let label = 'Світла немає ніде';
-    if (onCount === state.selectedQueues.length) {
-      cls = 'seg-on';
-      label = 'Світло є на всіх';
-    } else if (onCount > 0) {
-      cls = 'seg-partial';
-      label = `Світло частково (${onCount}/${state.selectedQueues.length})`;
-    }
-
-    const start = `${String(Math.floor(startMin / 60)).padStart(2, '0')}:${String(startMin % 60).padStart(2, '0')}`;
-    const end = `${String(Math.floor(endMin / 60)).padStart(2, '0')}:${String(endMin % 60).padStart(2, '0')}`;
-    summarySegs.push({ startMin, endMin, start, end, cls, label });
-  }
-
-  els.compareRows.appendChild(buildCompareRow('Спільно', summarySegs, isToday, nowMinutes, true));
-
-  const partialSegs = summarySegs.filter((s) => s.cls === 'seg-partial');
-  if (els.compareDiff) {
-    if (partialSegs.length === 0) {
-      els.compareDiff.textContent = 'Графіки обраних підчерг повністю збігаються протягом доби.';
+    const key = `${onQueues.join(',')}|${offQueues.join(',')}`;
+    const prev = merged[merged.length - 1];
+    if (prev && prev.key === key && prev.endMs === startMs) {
+      prev.endMs = endMs;
     } else {
-      const ranges = partialSegs.map((s) => `${s.start}–${s.end}`).join(', ');
-      els.compareDiff.textContent = `Розбіжності (світло є лише на частині): ${ranges}`;
+      merged.push({ startMs, endMs, onQueues, offQueues, key });
     }
   }
-}
 
-function buildCompareRow(labelText, segs, isToday, nowMinutes, isSummary) {
-  const row = document.createElement('div');
-  row.className = 'compare-row';
+  for (const item of merged) {
+    const isCurrent = nowMs >= item.startMs && nowMs < item.endMs;
+    const isPast = item.endMs <= nowMs;
 
-  const label = document.createElement('div');
-  label.className = `compare-label${isSummary ? ' is-summary' : ''}`;
-  label.textContent = labelText;
+    let cls = 'is-partial';
+    let label = `Лише ${item.onQueues.join(', ')} (без ${item.offQueues.join(', ')})`;
+    if (item.offQueues.length === 0) {
+      cls = 'is-on';
+      label = 'Світло на всіх';
+    } else if (item.onQueues.length === 0) {
+      cls = 'is-off';
+      label = 'Немає ніде';
+    }
 
-  const bar = document.createElement('div');
-  bar.className = 'compare-bar';
+    const li = document.createElement('li');
+    li.className = `chrono-item ${cls}${isCurrent ? ' is-current' : ''}${isPast ? ' is-past' : ''}`;
 
-  for (const seg of segs) {
-    const el = document.createElement('div');
-    el.className = `timeline-seg ${seg.cls}`;
-    el.style.left = `${(seg.startMin / 1440) * 100}%`;
-    el.style.width = `${((seg.endMin - seg.startMin) / 1440) * 100}%`;
-    el.title = `${labelText} · ${seg.label}: ${seg.start}–${seg.end}`;
-    bar.appendChild(el);
+    const left = document.createElement('div');
+    left.className = 'chrono-left';
+
+    const time = document.createElement('span');
+    time.className = 'chrono-time';
+    time.textContent = `${formatTimeFromMs(item.startMs)} – ${formatTimeFromMs(item.endMs)}`;
+
+    const status = document.createElement('span');
+    status.className = 'chrono-status';
+    status.textContent = `${label}${isCurrent ? ' · зараз' : ''}`;
+
+    left.appendChild(time);
+    left.appendChild(status);
+
+    const dur = document.createElement('span');
+    dur.className = 'chrono-duration';
+    dur.textContent = formatDurationMinutes(Math.round((item.endMs - item.startMs) / 60000));
+
+    li.appendChild(left);
+    li.appendChild(dur);
+    els.compareRows.appendChild(li);
   }
-
-  if (isToday) {
-    const marker = document.createElement('div');
-    marker.className = 'timeline-now-line';
-    marker.style.left = `${(nowMinutes / 1440) * 100}%`;
-    bar.appendChild(marker);
-  }
-
-  row.appendChild(label);
-  row.appendChild(bar);
-  return row;
 }
 
 function renderMatrix() {

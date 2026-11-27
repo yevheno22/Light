@@ -828,41 +828,19 @@ h3 {
   background: rgba(239, 68, 68, 0.75);
 }
 
-.compare-rows {
+.compare-list {
+  list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
-.compare-row {
-  display: grid;
-  grid-template-columns: 74px 1fr;
-  align-items: center;
-  gap: 10px;
+.chrono-item.is-partial {
+  border-left-color: var(--warn);
 }
 
-.compare-label {
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-
-.compare-label.is-summary {
-  color: #93c5fd;
-}
-
-.compare-bar {
-  position: relative;
-  height: 22px;
-  border-radius: 6px;
-  overflow: hidden;
-  background: rgba(11, 15, 23, 0.6);
-  border: 1px solid var(--border);
-}
-
-.timeline-seg.seg-partial {
-  background: rgba(245, 158, 11, 0.68);
+.chrono-item.is-partial .chrono-status {
+  color: #fde68a;
 }
 
 .intervals-columns {
