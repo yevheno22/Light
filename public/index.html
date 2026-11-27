@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Графік відключень світла · Хмельниччина</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="header-title">
+        <div class="logo-dot" id="headerDot"></div>
+        <div>
+          <h1>Графік відключень світла</h1>
+          <p class="subtitle">АТ «Хмельницькобленерго» · дані з <a href="https://hoe.com.ua/page/pogodinni-vidkljuchennja" target="_blank" rel="noopener noreferrer">hoe.com.ua</a></p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <a class="btn btn-ghost" href="https://hoe.com.ua/shutdown/queue" target="_blank" rel="noopener noreferrer">
+          Дізнатися свою чергу ↗
+        </a>
+        <button class="btn btn-primary" id="refreshBtn" type="button">
+          Оновити
+        </button>
+      </div>
+    </header>
+
+    <div class="meta-bar" id="metaBar">
+      <span id="syncStatus">Завантаження графіка...</span>
+      <span id="clockNow" class="clock-now"></span>
+    </div>
+
+    <div class="alert-banner hidden" id="alertBanner"></div>
+
+    <section class="card queue-selector-card">
+      <div class="section-header">
+        <h2>Твоя підчерга</h2>
+        <span class="hint">Зберігається автоматично</span>
+      </div>
+      <div class="queue-grid" id="queueGrid"></div>
+    </section>
+
+    <section class="card status-card" id="statusCard">
+      <div class="status-main">
+        <div class="status-badge" id="statusBadge">—</div>
+        <h2 class="status-headline" id="statusHeadline">Визначаю статус...</h2>
+        <p class="status-subtext" id="statusSubtext"></p>
+      </div>
+      <div class="countdown-box">
+        <div class="countdown-label" id="countdownLabel">Залишилось</div>
+        <div class="countdown-timer" id="countdownTimer">--:--:--</div>
+        <div class="countdown-next" id="countdownNext"></div>
+      </div>
+    </section>
+
+    <section class="card schedule-card">
+      <div class="schedule-top">
+        <div class="day-tabs" id="dayTabs"></div>
+        <div class="day-summary" id="daySummary"></div>
+      </div>
+
+      <div class="timeline-wrapper">
+        <div class="timeline-bar" id="timelineBar"></div>
+        <div class="timeline-hours" id="timelineHours"></div>
+      </div>
+
+      <div class="intervals-columns">
+        <div class="intervals-box intervals-on">
+          <div class="intervals-title">
+            <span class="dot dot-on"></span>
+            <h3>Коли світло буде</h3>
+            <span class="total-badge" id="totalOnBadge">0 год</span>
+          </div>
+          <ul class="intervals-list" id="onList"></ul>
+        </div>
+        <div class="intervals-box intervals-off">
+          <div class="intervals-title">
+            <span class="dot dot-off"></span>
+            <h3>Коли світла не буде</h3>
+            <span class="total-badge" id="totalOffBadge">0 год</span>
+          </div>
+          <ul class="intervals-list" id="offList"></ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="card matrix-card">
+      <div class="section-header">
+        <h2>Усі підчерги на <span id="matrixDateLabel">—</span></h2>
+        <span class="hint">Клікни на рядок, щоб обрати підчергу</span>
+      </div>
+      <div class="matrix-scroll">
+        <table class="matrix-table" id="matrixTable"></table>
+      </div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

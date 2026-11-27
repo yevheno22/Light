@@ -1,0 +1,82 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { parseHoeHtml, computeLightIntervals, SUBQUEUES } = require('./parser');
+const { createServer } = require('./server');
+
+test('computeLightIntervals handles empty and overlapping intervals', () => {
+  const fullDay = computeLightIntervals([]);
+  assert.deepEqual(fullDay, [{ start: '00:00', end: '24:00', startMin: 0, endMin: 1440 }]);
+
+  const on = computeLightIntervals([
+    { start: '12:00', end: '15:00', startMin: 720, endMin: 900 },
+    { start: '06:00', end: '09:00', startMin: 360, endMin: 540 },
+    { start: '08:00', end: '10:00', startMin: 480, endMin: 600 },
+  ]);
+
+  assert.deepEqual(
+    on.map((x) => `${x.start}-${x.end}`),
+    ['00:00-06:00', '10:00-12:00', '15:00-24:00']
+  );
+});
+
+test('parseHoeHtml parses real hoe.com.ua snapshot accurately', () => {
+  const snapshotPath = path.join(
+    'C:\\Users\\admin\\.gemini\\antigravity\\brain\\1cbafa13-5bd7-44d3-b3a6-60c31ebd6460\\scratch\\hoe_page.html'
+  );
+  const html = fs.readFileSync(snapshotPath, 'utf8');
+  const parsed = parseHoeHtml(html);
+
+  assert.equal(parsed.days.length, 3);
+  assert.deepEqual(
+    parsed.days.map((d) => d.date),
+    ['2026-11-26', '2026-11-27', '2026-11-28']
+  );
+
+  // 26.11.2026 has an updated block (23:40) above the original one; verify we took the updated one
+  const day26 = parsed.days.find((d) => d.date === '2026-11-26');
+  assert.equal(day26.isUpdated, true);
+  assert.equal(day26.updatedAtText, '23:40');
+  assert.equal(day26.queues['1.1'].off[0].start, '00:00');
+  assert.equal(day26.queues['1.1'].off[0].end, '02:00');
+
+  // Verify every day and subqueue totals 1440 minutes
+  for (const day of parsed.days) {
+    for (const sq of SUBQUEUES) {
+      const q = day.queues[sq];
+      assert.ok(q, `Missing subqueue ${sq} on ${day.date}`);
+      const offMin = q.off.reduce((s, x) => s + (x.endMin - x.startMin), 0);
+      const onMin = q.on.reduce((s, x) => s + (x.endMin - x.startMin), 0);
+      assert.equal(offMin + onMin, 1440, `Total minutes mismatch on ${day.date} ${sq}`);
+    }
+  }
+});
+
+test('HTTP server serves static assets and health endpoint', async () => {
+  const server = createServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+
+  try {
+    const healthRes = await fetch(`http://127.0.0.1:${port}/api/health`);
+    assert.equal(healthRes.status, 200);
+    const healthJson = await healthRes.json();
+    assert.equal(healthJson.ok, true);
+
+    const indexRes = await fetch(`http://127.0.0.1:${port}/`);
+    assert.equal(indexRes.status, 200);
+    const indexHtml = await indexRes.text();
+    assert.ok(indexHtml.includes('Графік відключень світла'));
+
+    const cssRes = await fetch(`http://127.0.0.1:${port}/styles.css`);
+    assert.equal(cssRes.status, 200);
+
+    const jsRes = await fetch(`http://127.0.0.1:${port}/app.js`);
+    assert.equal(jsRes.status, 200);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
