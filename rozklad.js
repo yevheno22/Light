@@ -94,6 +94,23 @@ function parseScheduleTable(tableHtml) {
   return { byHour, times };
 }
 
+function extractPageSchedule(html) {
+  const tables = [...html.matchAll(/<table[^>]*>([\s\S]*?)<\/table>/gi)].map((m) => parseScheduleTable(m[1]));
+  const titleMatch = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+  const title = titleMatch
+    ? decodeHtml(titleMatch[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim()
+    : '';
+  const reverseMatch = html.match(/js-sort-route[^>]*GetSchedule\((\d+),/i);
+  const reverseId = reverseMatch ? reverseMatch[1] : null;
+
+  return {
+    title,
+    reverseId,
+    workdays: tables[0] || { byHour: [], times: [] },
+    weekends: tables[1] || tables[0] || { byHour: [], times: [] },
+  };
+}
+
 async function getScheduleForRoute(shortNameQuery) {
   const q = String(shortNameQuery || '').trim();
   const now = Date.now();
@@ -110,37 +127,38 @@ async function getScheduleForRoute(shortNameQuery) {
 
   const url = `${ROZKLAD_BASE}${entry.href}`;
   const html = await fetchHtml(url);
-  const tables = [...html.matchAll(/<table[^>]*>([\s\S]*?)<\/table>/gi)].map((m) => parseScheduleTable(m[1]));
+  const dir1 = extractPageSchedule(html);
 
-  // khm.rozklad.in.ua sometimes renders duplicate mobile/desktop tables;
-  // only include the second direction if its times actually differ.
-  const dir1Workdays = tables[0] || { byHour: [], times: [] };
-  const dir1Weekends = tables[1] || dir1Workdays;
-  const hasDistinctDir2 =
-    tables[2] &&
-    tables[2].times.length > 0 &&
-    JSON.stringify(tables[2].times) !== JSON.stringify(dir1Workdays.times);
+  const directions = [
+    {
+      label: dir1.title || entry.name,
+      workdays: dir1.workdays,
+      weekends: dir1.weekends,
+    },
+  ];
+
+  const currentId = entry.href.split('/').pop();
+  if (dir1.reverseId && dir1.reverseId !== currentId) {
+    try {
+      const revHtml = await fetchHtml(`${ROZKLAD_BASE}/home/schedule/${dir1.reverseId}`);
+      const dir2 = extractPageSchedule(revHtml);
+      if (dir2.workdays.times.length > 0 || dir2.weekends.times.length > 0) {
+        directions.push({
+          label: dir2.title || 'Зворотній напрямок',
+          workdays: dir2.workdays,
+          weekends: dir2.weekends,
+        });
+      }
+    } catch {
+      // Ignore reverse direction fetch error if unavailable
+    }
+  }
 
   const data = {
     sourceUrl: url,
     shortName: entry.shortName,
     name: entry.name,
-    directions: [
-      {
-        label: entry.name,
-        workdays: dir1Workdays,
-        weekends: dir1Weekends,
-      },
-      ...(hasDistinctDir2
-        ? [
-            {
-              label: 'Зворотній напрямок',
-              workdays: tables[2],
-              weekends: tables[3] || tables[2],
-            },
-          ]
-        : []),
-    ],
+    directions,
     fetchedAt: new Date().toISOString(),
   };
 
