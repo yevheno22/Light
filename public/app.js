@@ -26,7 +26,7 @@ const state = {
   selectedQueues: initialSaved || ['1.1'],
   focusedQueue: (initialSaved && initialSaved[0]) || '1.1',
   selectedDate: 'next24',
-  viewMode: localStorage.getItem('hoe_view_mode') || 'grid',
+  viewMode: localStorage.getItem('hoe_view_mode') || 'clock',
 };
 
 const els = {
