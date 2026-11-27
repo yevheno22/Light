@@ -35,8 +35,11 @@
 
     <section class="card queue-selector-card">
       <div class="section-header">
-        <h2>Твої підчерги</h2>
-        <span class="hint">Можна обрати кілька · зберігається локально</span>
+        <div class="selected-title-wrap">
+          <h2>Твої підчерги</h2>
+          <span class="selected-pill" id="selectedQueuesLabel">Обрано: —</span>
+        </div>
+        <span class="hint">Клік додає/прибирає · зберігається локально</span>
       </div>
       <div class="queue-grid" id="queueGrid"></div>
     </section>

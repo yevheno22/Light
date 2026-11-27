@@ -34,6 +34,7 @@ const els = {
   syncStatus: document.getElementById('syncStatus'),
   clockNow: document.getElementById('clockNow'),
   alertBanner: document.getElementById('alertBanner'),
+  selectedQueuesLabel: document.getElementById('selectedQueuesLabel'),
   queueGrid: document.getElementById('queueGrid'),
   statusGrid: document.getElementById('statusGrid'),
   dayTabs: document.getElementById('dayTabs'),
@@ -136,6 +137,10 @@ function renderQueueButtons() {
   }
   if (!state.selectedQueues.includes(state.focusedQueue)) {
     state.focusedQueue = state.selectedQueues[0];
+  }
+
+  if (els.selectedQueuesLabel) {
+    els.selectedQueuesLabel.textContent = `Обрано: ${state.selectedQueues.join(', ')}`;
   }
 
   els.queueGrid.innerHTML = '';

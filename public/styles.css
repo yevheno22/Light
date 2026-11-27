@@ -219,11 +219,32 @@ h3 {
   border-color: var(--accent);
 }
 
+.selected-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.selected-pill {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.16);
+  border: 1px solid rgba(59, 130, 246, 0.45);
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
 .queue-btn.active {
   background: var(--accent);
-  border-color: var(--accent);
+  border-color: #93c5fd;
   color: #fff;
   box-shadow: 0 4px 14px rgba(59, 130, 246, 0.35);
+}
+
+.queue-btn.active::before {
+  content: '✓ ';
 }
 
 .status-grid {
