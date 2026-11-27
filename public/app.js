@@ -35,6 +35,7 @@ const els = {
   clockNow: document.getElementById('clockNow'),
   alertBanner: document.getElementById('alertBanner'),
   selectedQueuesLabel: document.getElementById('selectedQueuesLabel'),
+  resetQueuesBtn: document.getElementById('resetQueuesBtn'),
   queueGrid: document.getElementById('queueGrid'),
   statusGrid: document.getElementById('statusGrid'),
   dayTabs: document.getElementById('dayTabs'),
@@ -96,6 +97,21 @@ function saveQueues() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state.selectedQueues));
 }
 
+function resetToDefaultQueues() {
+  localStorage.removeItem(STORAGE_KEY);
+  localStorage.removeItem(LEGACY_STORAGE_KEY);
+  state.hasUserSelection = false;
+  const defaults = state.schedule?.defaultQueues;
+  if (Array.isArray(defaults) && defaults.length > 0) {
+    state.selectedQueues = [...defaults];
+    state.focusedQueue = defaults[0];
+  } else {
+    state.selectedQueues = ['1.1'];
+    state.focusedQueue = '1.1';
+  }
+  renderAll();
+}
+
 function toggleQueue(queueId) {
   const idx = state.selectedQueues.indexOf(queueId);
   if (idx !== -1) {
@@ -141,8 +157,14 @@ function renderQueueButtons() {
     state.focusedQueue = state.selectedQueues[0];
   }
 
+  const defaults = state.schedule?.defaultQueues || [];
+  const isAuto = !state.hasUserSelection && defaults.length > 0;
+
   if (els.selectedQueuesLabel) {
-    els.selectedQueuesLabel.textContent = `Обрано: ${state.selectedQueues.join(', ')}`;
+    els.selectedQueuesLabel.textContent = `Обрано: ${state.selectedQueues.join(', ')}${isAuto ? ' (за адресою)' : ''}`;
+  }
+  if (els.resetQueuesBtn) {
+    els.resetQueuesBtn.classList.toggle('hidden', !(state.hasUserSelection && defaults.length > 0));
   }
 
   els.queueGrid.innerHTML = '';
@@ -430,7 +452,7 @@ function renderDaySchedule() {
   els.timelineHours.innerHTML = '';
   for (let h = 0; h < 24; h += 2) {
     const span = document.createElement('span');
-    span.textContent = `${String(h).padStart(2, '0')}:00`;
+    span.textContent = String(h).padStart(2, '0');
     els.timelineHours.appendChild(span);
   }
 
@@ -687,6 +709,9 @@ async function loadSchedule(forceRefresh = false) {
 }
 
 els.refreshBtn.addEventListener('click', () => loadSchedule(true));
+if (els.resetQueuesBtn) {
+  els.resetQueuesBtn.addEventListener('click', resetToDefaultQueues);
+}
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
