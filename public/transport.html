@@ -80,6 +80,63 @@
       background: rgba(59, 130, 246, 0.16);
     }
 
+    .stop-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .fav-btn {
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 0.85rem;
+      cursor: pointer;
+      line-height: 1.2;
+    }
+
+    .fav-btn.is-fav {
+      color: #fbbf24;
+      border-color: rgba(251, 191, 36, 0.5);
+      background: rgba(251, 191, 36, 0.12);
+    }
+
+    .fav-stops-bar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-top: 8px;
+    }
+
+    .fav-stop-chip {
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .fav-stop-chip.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    .nearest-info {
+      font-size: 0.84rem;
+      color: #93c5fd;
+      background: rgba(59, 130, 246, 0.12);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      border-radius: 8px;
+      padding: 7px 10px;
+    }
+
     .arrival-card {
       display: flex;
       flex-direction: column;
@@ -243,9 +300,14 @@
 
     <section class="card arrival-card">
       <div class="section-header" style="margin-bottom:0;">
-        <h2>Прогноз прибуття: <span id="selectedStopLabel">обери зупинку</span></h2>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h2>Зупинка: <span id="selectedStopLabel">обери зупинку</span></h2>
+          <button type="button" class="fav-btn hidden" id="toggleCurrentFavBtn" title="Додати/прибрати з обраних">☆ В обрані</button>
+        </div>
         <span class="hint" id="arrivalUpdatedAt"></span>
       </div>
+      <div class="fav-stops-bar hidden" id="favStopsBar"></div>
+      <div class="nearest-info hidden" id="nearestInfo"></div>
       <div class="arrival-list" id="arrivalList">
         <span class="hint">Клікни на зупинку на карті або в списку</span>
       </div>
@@ -288,8 +350,18 @@
     'use strict';
 
     const STOP_STORAGE_KEY = 'dozor_selected_stop_v1';
-
+    const FAV_STOPS_KEY = 'dozor_fav_stops_v1';
     const isWeekendNow = [0, 6].includes(new Date().getDay());
+
+    function loadFavStops() {
+      try {
+        const raw = localStorage.getItem(FAV_STOPS_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.map(String) : [];
+      } catch {
+        return [];
+      }
+    }
 
     const state = {
       staticMode: window.location.hostname.endsWith('github.io'),
@@ -298,7 +370,10 @@
       rozkladData: null,
       dayType: isWeekendNow ? 'weekends' : 'workdays',
       stops: [],
+      favStopIds: loadFavStops(),
       selectedStopId: localStorage.getItem(STOP_STORAGE_KEY) || null,
+      lastVehicles: [],
+      lastLiveFetchedAt: 0,
       map: null,
       routeLayer: null,
       stopsLayer: null,
@@ -312,6 +387,9 @@
       liveCountPill: document.getElementById('liveCountPill'),
       routeMeta: document.getElementById('routeMeta'),
       selectedStopLabel: document.getElementById('selectedStopLabel'),
+      toggleCurrentFavBtn: document.getElementById('toggleCurrentFavBtn'),
+      favStopsBar: document.getElementById('favStopsBar'),
+      nearestInfo: document.getElementById('nearestInfo'),
       arrivalUpdatedAt: document.getElementById('arrivalUpdatedAt'),
       arrivalList: document.getElementById('arrivalList'),
       scheduleNote: document.getElementById('scheduleNote'),
@@ -378,6 +456,95 @@
       els.refreshLiveBtn.classList.add('hidden');
     }
 
+    function haversineMeters(lat1, lng1, lat2, lng2) {
+      const R = 6371000;
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function toggleFavStop(stopId) {
+      const idStr = String(stopId);
+      const idx = state.favStopIds.indexOf(idStr);
+      if (idx !== -1) state.favStopIds.splice(idx, 1);
+      else state.favStopIds.push(idStr);
+      localStorage.setItem(FAV_STOPS_KEY, JSON.stringify(state.favStopIds));
+      renderFavStopsBar();
+      renderStopsList(els.stopSearch.value);
+      updateFavButtonState();
+    }
+
+    function updateFavButtonState() {
+      if (!els.toggleCurrentFavBtn || !state.selectedStopId) return;
+      els.toggleCurrentFavBtn.classList.remove('hidden');
+      const isFav = state.favStopIds.includes(String(state.selectedStopId));
+      els.toggleCurrentFavBtn.classList.toggle('is-fav', isFav);
+      els.toggleCurrentFavBtn.textContent = isFav ? '★ В обраних' : '☆ В обрані';
+    }
+
+    function renderFavStopsBar() {
+      if (!els.favStopsBar) return;
+      const favStops = state.stops.filter((s) => state.favStopIds.includes(String(s.id)));
+      if (favStops.length === 0) {
+        els.favStopsBar.classList.add('hidden');
+        els.favStopsBar.innerHTML = '';
+        return;
+      }
+
+      els.favStopsBar.classList.remove('hidden');
+      els.favStopsBar.innerHTML = '<span class="hint">Обрані:</span>';
+      for (const stop of favStops) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `fav-stop-chip${String(stop.id) === String(state.selectedStopId) ? ' active' : ''}`;
+        btn.textContent = `★ ${stop.name}`;
+        btn.addEventListener('click', () => selectStop(stop, true));
+        els.favStopsBar.appendChild(btn);
+      }
+    }
+
+    function renderNearestVehicleInfo() {
+      if (!els.nearestInfo) return;
+      const stop = state.stops.find((s) => String(s.id) === String(state.selectedStopId));
+      if (!stop || state.staticMode || !state.lastVehicles.length) {
+        els.nearestInfo.classList.add('hidden');
+        return;
+      }
+
+      let nearest = null;
+      let minDist = Infinity;
+      for (const v of state.lastVehicles) {
+        if (!v.lat || !v.lng) continue;
+        const d = haversineMeters(stop.lat, stop.lng, v.lat, v.lng);
+        if (d < minDist) {
+          minDist = d;
+          nearest = v;
+        }
+      }
+
+      if (!nearest) {
+        els.nearestInfo.classList.add('hidden');
+        return;
+      }
+
+      const ageSec = state.lastLiveFetchedAt ? Math.max(0, Math.round((Date.now() - state.lastLiveFetchedAt) / 1000)) : 0;
+      const speedKmh = nearest.speed && nearest.speed > 5 ? nearest.speed : 25;
+      // Account for ~25s typical GPS reporting lag + polling age
+      const effectiveLagSec = 25 + ageSec;
+      const lagOffsetMeters = (speedKmh / 3.6) * effectiveLagSec;
+      const minEstMeters = Math.max(0, Math.round(minDist - lagOffsetMeters));
+      const maxEstMeters = Math.round(minDist + 100);
+      const distLabel = minDist >= 1000 ? `${(minDist / 1000).toFixed(2)} км` : `${Math.round(minDist)} м`;
+      const etaMin = Math.max(1, Math.round(minEstMeters / (speedKmh / 3.6) / 60));
+
+      els.nearestInfo.classList.remove('hidden');
+      els.nearestInfo.textContent = `Найближча маршрутка (${nearest.name || nearest.id}): ~${distLabel} (з урахуванням лагу GPS може бути вже за ${minEstMeters}–${maxEstMeters} м · орієнтовно ~${etaMin} хв, швидкість ${nearest.speed ?? '—'} км/год, оновлено ${ageSec} с тому)`;
+    }
+
     function renderStopsList(filterText = '') {
       const q = filterText.trim().toLowerCase();
       const filtered = state.stops.filter((s) => !q || s.name.toLowerCase().includes(q));
@@ -391,12 +558,29 @@
         const name = document.createElement('span');
         name.textContent = stop.name;
 
+        const actions = document.createElement('div');
+        actions.className = 'stop-actions';
+
+        const favBtn = document.createElement('button');
+        favBtn.type = 'button';
+        const isFav = state.favStopIds.includes(String(stop.id));
+        favBtn.className = `fav-btn${isFav ? ' is-fav' : ''}`;
+        favBtn.textContent = isFav ? '★' : '☆';
+        favBtn.title = isFav ? 'Прибрати з обраних' : 'Додати в обрані';
+        favBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          toggleFavStop(stop.id);
+        });
+
         const idx = document.createElement('span');
         idx.className = 'stop-idx';
         idx.textContent = `#${stop.idx + 1}`;
 
+        actions.appendChild(idx);
+        actions.appendChild(favBtn);
+
         li.appendChild(name);
-        li.appendChild(idx);
+        li.appendChild(actions);
 
         li.addEventListener('click', () => {
           selectStop(stop, true);
@@ -410,7 +594,10 @@
       state.selectedStopId = String(stop.id);
       localStorage.setItem(STOP_STORAGE_KEY, state.selectedStopId);
       els.selectedStopLabel.textContent = stop.name;
+      updateFavButtonState();
+      renderFavStopsBar();
       renderStopsList(els.stopSearch.value);
+      renderNearestVehicleInfo();
 
       if (centerMap) {
         const marker = state.stopMarkers.get(stop.id);
@@ -466,6 +653,8 @@
     }
 
     function updateVehiclesOnMap(live) {
+      state.lastVehicles = live?.vehicles || [];
+      state.lastLiveFetchedAt = Date.now();
       state.vehiclesLayer.clearLayers();
       const count = live?.count || 0;
       els.liveCountPill.classList.toggle('has-vehicles', count > 0);
@@ -473,7 +662,7 @@
         ? `На лінії: ${count} од.`
         : 'На лінії: 0 од. (зараз не курсує)';
 
-      for (const v of (live?.vehicles || [])) {
+      for (const v of state.lastVehicles) {
         if (!v.lat || !v.lng) continue;
         const icon = L.divIcon({
           className: 'bus-marker',
@@ -482,9 +671,11 @@
         });
         const marker = L.marker([v.lat, v.lng], { icon });
         const speedStr = v.speed != null ? ` · ${v.speed} км/год` : '';
-        marker.bindPopup(`<b>${state.currentRoute?.name || 'Транспорт'}</b><br/>Борт: ${v.name || v.id}${speedStr}`);
+        marker.bindPopup(`<b>${state.currentRoute?.name || 'Транспорт'}</b><br/>Борт: ${v.name || v.id}${speedStr}<br/><small>GPS-дані оновлюються із затримкою ~20–30 с</small>`);
         marker.addTo(state.vehiclesLayer);
       }
+
+      renderNearestVehicleInfo();
     }
 
     async function loadRoute(query) {
@@ -658,6 +849,11 @@
     els.routeSelect.addEventListener('change', () => loadRoute(els.routeSelect.value));
     els.stopSearch.addEventListener('input', () => renderStopsList(els.stopSearch.value));
     els.refreshLiveBtn.addEventListener('click', refreshLive);
+    if (els.toggleCurrentFavBtn) {
+      els.toggleCurrentFavBtn.addEventListener('click', () => {
+        if (state.selectedStopId) toggleFavStop(state.selectedStopId);
+      });
+    }
     els.dayTypeToggle.addEventListener('click', (e) => {
       const btn = e.target.closest('.view-btn');
       if (!btn) return;
