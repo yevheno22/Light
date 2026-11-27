@@ -619,6 +619,12 @@ h3 {
   color: #fecaca;
 }
 
+.hour-cell.is-partial {
+  background: rgba(245, 158, 11, 0.3);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+}
+
 .hour-cell.is-now {
   box-shadow: 0 0 0 2px #ffffff;
   border-color: #ffffff;
@@ -669,23 +675,71 @@ h3 {
   border: 1px solid var(--off-border);
 }
 
+.btn-past {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: rgba(11, 15, 23, 0.55);
+  border: 1px solid var(--border);
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.btn-past:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
 .chronology-list {
   list-style: none;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
 
 .chrono-item {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
   border-radius: 8px;
   background: rgba(11, 15, 23, 0.55);
   border-left: 3px solid transparent;
   font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.chrono-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.chrono-time {
+  font-weight: 700;
+  font-size: 0.86rem;
+}
+
+.chrono-status {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chrono-duration {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+@media (max-width: 350px) {
+  .chronology-list {
+    grid-template-columns: 1fr;
+  }
 }
 
 .chrono-item.is-on {

@@ -27,6 +27,7 @@ const state = {
   focusedQueue: (initialSaved && initialSaved[0]) || '1.1',
   selectedDate: 'next24',
   viewMode: localStorage.getItem('hoe_view_mode') || 'clock',
+  showPast: false,
 };
 
 const els = {
@@ -45,8 +46,7 @@ const els = {
   viewToggle: document.getElementById('viewToggle'),
   hourBlocksGrid: document.getElementById('hourBlocksGrid'),
   clockView: document.getElementById('clockView'),
-  compareSection: document.getElementById('compareSection'),
-  compareRows: document.getElementById('compareRows'),
+  togglePastBtn: document.getElementById('togglePastBtn'),
   chronologyList: document.getElementById('chronologyList'),
   totalOnBadge: document.getElementById('totalOnBadge'),
   totalOffBadge: document.getElementById('totalOffBadge'),
@@ -154,7 +154,10 @@ function renderQueueButtons() {
   if (state.selectedQueues.length === 0) {
     state.selectedQueues = [subqueues[0]];
   }
-  if (!state.selectedQueues.includes(state.focusedQueue)) {
+  if (state.focusedQueue !== 'combined' && !state.selectedQueues.includes(state.focusedQueue)) {
+    state.focusedQueue = state.selectedQueues[0];
+  }
+  if (state.selectedQueues.length <= 1 && state.focusedQueue === 'combined') {
     state.focusedQueue = state.selectedQueues[0];
   }
 
@@ -223,6 +226,16 @@ function renderDayTabs() {
 function renderActiveQueueTabs() {
   els.activeQueueTabs.innerHTML = '';
   if (state.selectedQueues.length <= 1) return;
+
+  const combinedBtn = document.createElement('button');
+  combinedBtn.type = 'button';
+  combinedBtn.className = `day-tab${state.focusedQueue === 'combined' ? ' active' : ''}`;
+  combinedBtn.textContent = 'Спільно';
+  combinedBtn.addEventListener('click', () => {
+    state.focusedQueue = 'combined';
+    renderAll();
+  });
+  els.activeQueueTabs.appendChild(combinedBtn);
 
   for (const sq of state.selectedQueues) {
     const btn = document.createElement('button');
@@ -424,238 +437,7 @@ function renderLiveStatus() {
   else if (anyOff) els.headerDot.classList.add('is-off');
 }
 
-function getHoursForDate(dateKey, queueId, now) {
-  if (dateKey === 'next24') {
-    const segs = buildContinuousSegments(queueId);
-    const startHour = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), 0, 0, 0).getTime();
-    const hours = [];
-    for (let i = 0; i < 24; i++) {
-      const slotStart = startHour + i * 3600000;
-      const slotEnd = slotStart + 3600000;
-      const mid = slotStart + 1800000;
-      const match = segs.find((s) => mid >= s.startMs && mid < s.endMs);
-      const dt = new Date(slotStart);
-      hours.push({
-        hour: dt.getHours(),
-        isOff: match ? !match.isOn : false,
-        hasData: Boolean(match),
-        isNow: i === 0,
-        isPast: false,
-        title: `${String(dt.getHours()).padStart(2, '0')}:00–${String((dt.getHours() + 1) % 24).padStart(2, '0')}:00 · ${match ? (match.isOn ? 'Світло є' : 'Відключення') : 'Немає даних'}`,
-      });
-    }
-
-    const windowStart = now.getTime();
-    const windowEnd = windowStart + 24 * 3600000;
-    const chronoSegs = segs
-      .filter((s) => s.endMs > windowStart && s.startMs < windowEnd)
-      .map((s) => {
-        const clampedStart = Math.max(s.startMs, windowStart);
-        const clampedEnd = Math.min(s.endMs, windowEnd);
-        return {
-          start: formatTimeFromMs(clampedStart),
-          end: formatTimeFromMs(clampedEnd),
-          startMin: Math.round((clampedStart - windowStart) / 60000),
-          endMin: Math.round((clampedEnd - windowStart) / 60000),
-          isOn: s.isOn,
-          isCurrent: now.getTime() >= clampedStart && now.getTime() < clampedEnd,
-          isPast: false,
-        };
-      });
-
-    return { hours, chronoSegs, isNext24: true, day: null };
-  }
-
-  const day = state.schedule?.days?.find((d) => d.date === dateKey);
-  if (!day) return null;
-  const q = day.queues[queueId];
-  if (!q) return null;
-
-  const todayIso = formatLocalIsoDate(now);
-  const isToday = day.date === todayIso;
-  const currentHour = now.getHours();
-  const nowMinutes = currentHour * 60 + now.getMinutes();
-
-  const hours = [];
-  for (let h = 0; h < 24; h++) {
-    const hourStart = h * 60;
-    const hourEnd = (h + 1) * 60;
-    const isOff = q.off.some((iv) => iv.startMin < hourEnd && iv.endMin > hourStart);
-    hours.push({
-      hour: h,
-      isOff,
-      hasData: true,
-      isNow: isToday && h === currentHour,
-      isPast: isToday && h < currentHour,
-      title: `${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00 · ${isOff ? 'Відключення' : 'Світло є'}`,
-    });
-  }
-
-  const chronoSegs = [
-    ...q.on.map((iv) => ({ ...iv, isOn: true })),
-    ...q.off.map((iv) => ({ ...iv, isOn: false })),
-  ]
-    .sort((a, b) => a.startMin - b.startMin)
-    .map((seg) => ({
-      ...seg,
-      isCurrent: isToday && nowMinutes >= seg.startMin && nowMinutes < seg.endMin,
-      isPast: isToday && seg.endMin <= nowMinutes,
-    }));
-
-  return { hours, chronoSegs, isNext24: false, isToday, nowMinutes, day };
-}
-
-function renderClockView(hours, totalOnMin, queueId) {
-  const cx = 120;
-  const cy = 120;
-  const r = 84;
-  const strokeW = 28;
-  const labelR = 110;
-
-  const polar = (radius, angleDeg) => {
-    const rad = ((angleDeg - 90) * Math.PI) / 180;
-    return { x: cx + radius * Math.cos(rad), y: cy + radius * Math.sin(rad) };
-  };
-
-  let paths = '';
-  for (let i = 0; i < 24; i++) {
-    const slot = hours[i];
-    const startDeg = i * 15 + 0.7;
-    const endDeg = (i + 1) * 15 - 0.7;
-    const p1 = polar(r, startDeg);
-    const p2 = polar(r, endDeg);
-    const color = !slot.hasData
-      ? '#334155'
-      : slot.isOff
-      ? 'rgba(239, 68, 68, 0.85)'
-      : 'rgba(34, 197, 94, 0.75)';
-    const opacity = slot.isPast ? '0.45' : '1';
-    paths += `<path d="M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} A ${r} ${r} 0 0 1 ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}" fill="none" stroke="${color}" stroke-width="${strokeW}" stroke-opacity="${opacity}"><title>${slot.title}</title></path>`;
-
-    if (slot.isNow) {
-      const np1 = polar(r - strokeW / 2 - 3, i * 15);
-      const np2 = polar(r + strokeW / 2 + 3, i * 15);
-      paths += `<line x1="${np1.x.toFixed(1)}" y1="${np1.y.toFixed(1)}" x2="${np2.x.toFixed(1)}" y2="${np2.y.toFixed(1)}" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>`;
-    }
-
-    if (i % 3 === 0) {
-      const lp = polar(labelR, i * 15);
-      paths += `<text x="${lp.x.toFixed(1)}" y="${lp.y.toFixed(1)}" fill="#93a1b8" font-size="10" font-weight="600" text-anchor="middle" dominant-baseline="central">${String(slot.hour).padStart(2, '0')}</text>`;
-    }
-  }
-
-  const centerText = `
-    <text x="${cx}" y="${cy - 8}" fill="#eef2f8" font-size="15" font-weight="700" text-anchor="middle">${queueId}</text>
-    <text x="${cx}" y="${cy + 12}" fill="#86efac" font-size="11" font-weight="600" text-anchor="middle">${formatDurationMinutes(totalOnMin)} світла</text>
-  `;
-
-  els.clockView.innerHTML = `<svg class="clock-svg" viewBox="0 0 240 240">${paths}${centerText}</svg>`;
-}
-
-function renderDaySchedule() {
-  const now = new Date();
-  const data = getHoursForDate(state.selectedDate, state.focusedQueue, now);
-  if (!data) return;
-
-  const { hours, chronoSegs, isNext24, day } = data;
-  const totalOffMin = chronoSegs.filter((s) => !s.isOn).reduce((acc, iv) => acc + (iv.endMin - iv.startMin), 0);
-  const totalOnMin = chronoSegs.filter((s) => s.isOn).reduce((acc, iv) => acc + (iv.endMin - iv.startMin), 0);
-
-  els.totalOnBadge.textContent = `Світло: ${formatDurationMinutes(totalOnMin)}`;
-  els.totalOffBadge.textContent = `Без світла: ${formatDurationMinutes(totalOffMin)}`;
-  els.daySummary.textContent = isNext24
-    ? `Підчерга ${state.focusedQueue} · наступні 24 год`
-    : `Підчерга ${state.focusedQueue} · зі світлом ${formatDurationMinutes(totalOnMin)} / без світла ${formatDurationMinutes(totalOffMin)}`;
-
-  if (els.viewToggle) {
-    els.viewToggle.querySelectorAll('.view-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.view === state.viewMode);
-    });
-  }
-
-  if (state.viewMode === 'clock') {
-    els.hourBlocksGrid.classList.add('hidden');
-    els.clockView.classList.remove('hidden');
-    renderClockView(hours, totalOnMin, state.focusedQueue);
-  } else {
-    els.clockView.classList.add('hidden');
-    els.hourBlocksGrid.classList.remove('hidden');
-    els.hourBlocksGrid.innerHTML = '';
-    for (const slot of hours) {
-      const cell = document.createElement('div');
-      const stateCls = !slot.hasData ? '' : slot.isOff ? 'is-off' : 'is-on';
-      cell.className = `hour-cell ${stateCls}${slot.isNow ? ' is-now' : ''}${slot.isPast ? ' is-past' : ''}`;
-      cell.title = slot.title;
-
-      const num = document.createElement('span');
-      num.className = 'hour-cell-num';
-      num.textContent = String(slot.hour).padStart(2, '0');
-      cell.appendChild(num);
-      els.hourBlocksGrid.appendChild(cell);
-    }
-  }
-
-  renderChronologyList(chronoSegs);
-  renderCompareTimelines(now, isNext24, day);
-}
-
-function renderChronologyList(segs) {
-  els.chronologyList.innerHTML = '';
-  for (const seg of segs) {
-    const li = document.createElement('li');
-    li.className = `chrono-item ${seg.isOn ? 'is-on' : 'is-off'}${seg.isCurrent ? ' is-current' : ''}${seg.isPast ? ' is-past' : ''}`;
-
-    const left = document.createElement('div');
-    left.className = 'chrono-left';
-
-    const time = document.createElement('span');
-    time.className = 'chrono-time';
-    time.textContent = `${seg.start} – ${seg.end}`;
-
-    const status = document.createElement('span');
-    status.className = 'chrono-status';
-    status.textContent = `${seg.isOn ? 'Світло є' : 'Відключення'}${seg.isCurrent ? ' · зараз' : ''}`;
-
-    left.appendChild(time);
-    left.appendChild(status);
-
-    const dur = document.createElement('span');
-    dur.className = 'chrono-duration';
-    dur.textContent = formatDurationMinutes(seg.endMin - seg.startMin);
-
-    li.appendChild(left);
-    li.appendChild(dur);
-    els.chronologyList.appendChild(li);
-  }
-}
-
-function renderCompareTimelines(now, isNext24, day) {
-  if (!els.compareSection || !els.compareRows) return;
-
-  if (state.selectedQueues.length < 2) {
-    els.compareSection.classList.add('hidden');
-    els.compareRows.innerHTML = '';
-    return;
-  }
-
-  els.compareSection.classList.remove('hidden');
-  els.compareRows.innerHTML = '';
-
-  const nowMs = now.getTime();
-  let windowStartMs;
-  let windowEndMs;
-
-  if (isNext24) {
-    windowStartMs = nowMs;
-    windowEndMs = nowMs + 24 * 3600000;
-  } else {
-    const targetDay = day || state.schedule?.days?.find((d) => d.date === formatLocalIsoDate(now)) || state.schedule?.days?.[state.schedule.days.length - 1];
-    if (!targetDay) return;
-    const [y, m, d] = targetDay.date.split('-').map(Number);
-    windowStartMs = new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
-    windowEndMs = windowStartMs + 24 * 3600000;
-  }
-
+function buildCombinedSegments(windowStartMs, windowEndMs, nowMs) {
   const queueSegments = new Map();
   const boundaries = new Set([windowStartMs, windowEndMs]);
 
@@ -695,44 +477,309 @@ function renderCompareTimelines(now, isNext24, day) {
     }
   }
 
-  for (const item of merged) {
-    const isCurrent = nowMs >= item.startMs && nowMs < item.endMs;
-    const isPast = item.endMs <= nowMs;
-
-    let cls = 'is-partial';
-    let label = `Лише ${item.onQueues.join(', ')} (без ${item.offQueues.join(', ')})`;
+  return merged.map((item) => {
+    let stateKind = 'partial';
+    let label = `Лише ${item.onQueues.join(', ')}`;
     if (item.offQueues.length === 0) {
-      cls = 'is-on';
-      label = 'Світло на всіх';
+      stateKind = 'on';
+      label = 'На всіх є';
     } else if (item.onQueues.length === 0) {
-      cls = 'is-off';
+      stateKind = 'off';
       label = 'Немає ніде';
     }
 
-    const li = document.createElement('li');
-    li.className = `chrono-item ${cls}${isCurrent ? ' is-current' : ''}${isPast ? ' is-past' : ''}`;
+    return {
+      startMs: item.startMs,
+      endMs: item.endMs,
+      start: formatTimeFromMs(item.startMs),
+      end: formatTimeFromMs(item.endMs),
+      startMin: Math.round((item.startMs - windowStartMs) / 60000),
+      endMin: Math.round((item.endMs - windowStartMs) / 60000),
+      isOn: item.offQueues.length === 0,
+      isPartial: stateKind === 'partial',
+      stateKind,
+      label,
+      isCurrent: nowMs >= item.startMs && nowMs < item.endMs,
+      isPast: item.endMs <= nowMs,
+    };
+  });
+}
 
-    const left = document.createElement('div');
-    left.className = 'chrono-left';
+function getHoursForDate(dateKey, queueId, now) {
+  const nowMs = now.getTime();
+  const isCombined = queueId === 'combined' && state.selectedQueues.length > 1;
+
+  if (dateKey === 'next24') {
+    const startHour = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), 0, 0, 0).getTime();
+    const windowStart = nowMs;
+    const windowEnd = windowStart + 24 * 3600000;
+
+    if (isCombined) {
+      const allSegs = buildCombinedSegments(startHour, startHour + 24 * 3600000, nowMs);
+      const hours = [];
+      for (let i = 0; i < 24; i++) {
+        const mid = startHour + i * 3600000 + 1800000;
+        const match = allSegs.find((s) => mid >= s.startMs && mid < s.endMs);
+        const dt = new Date(startHour + i * 3600000);
+        const kind = match ? match.stateKind : 'on';
+        hours.push({
+          hour: dt.getHours(),
+          stateKind: kind,
+          isOff: kind === 'off',
+          hasData: Boolean(match),
+          isNow: i === 0,
+          isPast: false,
+          title: `${String(dt.getHours()).padStart(2, '0')}:00–${String((dt.getHours() + 1) % 24).padStart(2, '0')}:00 · ${match ? match.label : 'Немає даних'}`,
+        });
+      }
+      const chronoSegs = buildCombinedSegments(windowStart, windowEnd, nowMs);
+      return { hours, chronoSegs, isNext24: true, isCombined: true, day: null };
+    }
+
+    const segs = buildContinuousSegments(queueId);
+    const hours = [];
+    for (let i = 0; i < 24; i++) {
+      const slotStart = startHour + i * 3600000;
+      const mid = slotStart + 1800000;
+      const match = segs.find((s) => mid >= s.startMs && mid < s.endMs);
+      const dt = new Date(slotStart);
+      const kind = !match ? 'unknown' : match.isOn ? 'on' : 'off';
+      hours.push({
+        hour: dt.getHours(),
+        stateKind: kind,
+        isOff: kind === 'off',
+        hasData: Boolean(match),
+        isNow: i === 0,
+        isPast: false,
+        title: `${String(dt.getHours()).padStart(2, '0')}:00–${String((dt.getHours() + 1) % 24).padStart(2, '0')}:00 · ${match ? (match.isOn ? 'Світло є' : 'Відключення') : 'Немає даних'}`,
+      });
+    }
+
+    const chronoSegs = segs
+      .filter((s) => s.endMs > windowStart && s.startMs < windowEnd)
+      .map((s) => {
+        const clampedStart = Math.max(s.startMs, windowStart);
+        const clampedEnd = Math.min(s.endMs, windowEnd);
+        return {
+          start: formatTimeFromMs(clampedStart),
+          end: formatTimeFromMs(clampedEnd),
+          startMin: Math.round((clampedStart - windowStart) / 60000),
+          endMin: Math.round((clampedEnd - windowStart) / 60000),
+          isOn: s.isOn,
+          stateKind: s.isOn ? 'on' : 'off',
+          label: s.isOn ? 'Світло є' : 'Відключення',
+          isCurrent: nowMs >= clampedStart && nowMs < clampedEnd,
+          isPast: false,
+        };
+      });
+
+    return { hours, chronoSegs, isNext24: true, isCombined: false, day: null };
+  }
+
+  const day = state.schedule?.days?.find((d) => d.date === dateKey);
+  if (!day) return null;
+
+  const todayIso = formatLocalIsoDate(now);
+  const isToday = day.date === todayIso;
+  const currentHour = now.getHours();
+  const nowMinutes = currentHour * 60 + now.getMinutes();
+
+  if (isCombined) {
+    const [y, m, d] = day.date.split('-').map(Number);
+    const dayStartMs = new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
+    const chronoSegs = buildCombinedSegments(dayStartMs, dayStartMs + 24 * 3600000, nowMs);
+    const hours = [];
+    for (let h = 0; h < 24; h++) {
+      const mid = dayStartMs + h * 3600000 + 1800000;
+      const match = chronoSegs.find((s) => mid >= s.startMs && mid < s.endMs);
+      const kind = match ? match.stateKind : 'on';
+      hours.push({
+        hour: h,
+        stateKind: kind,
+        isOff: kind === 'off',
+        hasData: true,
+        isNow: isToday && h === currentHour,
+        isPast: isToday && h < currentHour,
+        title: `${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00 · ${match ? match.label : ''}`,
+      });
+    }
+    return { hours, chronoSegs, isNext24: false, isCombined: true, isToday, nowMinutes, day };
+  }
+
+  const q = day.queues[queueId];
+  if (!q) return null;
+
+  const hours = [];
+  for (let h = 0; h < 24; h++) {
+    const hourStart = h * 60;
+    const hourEnd = (h + 1) * 60;
+    const isOff = q.off.some((iv) => iv.startMin < hourEnd && iv.endMin > hourStart);
+    hours.push({
+      hour: h,
+      stateKind: isOff ? 'off' : 'on',
+      isOff,
+      hasData: true,
+      isNow: isToday && h === currentHour,
+      isPast: isToday && h < currentHour,
+      title: `${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00 · ${isOff ? 'Відключення' : 'Світло є'}`,
+    });
+  }
+
+  const chronoSegs = [
+    ...q.on.map((iv) => ({ ...iv, isOn: true, stateKind: 'on', label: 'Світло є' })),
+    ...q.off.map((iv) => ({ ...iv, isOn: false, stateKind: 'off', label: 'Відключення' })),
+  ]
+    .sort((a, b) => a.startMin - b.startMin)
+    .map((seg) => ({
+      ...seg,
+      isCurrent: isToday && nowMinutes >= seg.startMin && nowMinutes < seg.endMin,
+      isPast: isToday && seg.endMin <= nowMinutes,
+    }));
+
+  return { hours, chronoSegs, isNext24: false, isCombined: false, isToday, nowMinutes, day };
+}
+
+function renderClockView(hours, totalOnMin, labelTitle) {
+  const cx = 120;
+  const cy = 120;
+  const r = 84;
+  const strokeW = 28;
+  const labelR = 110;
+
+  const polar = (radius, angleDeg) => {
+    const rad = ((angleDeg - 90) * Math.PI) / 180;
+    return { x: cx + radius * Math.cos(rad), y: cy + radius * Math.sin(rad) };
+  };
+
+  let paths = '';
+  for (let i = 0; i < 24; i++) {
+    const slot = hours[i];
+    const startDeg = i * 15 + 0.7;
+    const endDeg = (i + 1) * 15 - 0.7;
+    const p1 = polar(r, startDeg);
+    const p2 = polar(r, endDeg);
+    const color = !slot.hasData
+      ? '#334155'
+      : slot.stateKind === 'off'
+      ? 'rgba(239, 68, 68, 0.85)'
+      : slot.stateKind === 'partial'
+      ? 'rgba(245, 158, 11, 0.85)'
+      : 'rgba(34, 197, 94, 0.75)';
+    const opacity = slot.isPast ? '0.45' : '1';
+    paths += `<path d="M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} A ${r} ${r} 0 0 1 ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}" fill="none" stroke="${color}" stroke-width="${strokeW}" stroke-opacity="${opacity}"><title>${slot.title}</title></path>`;
+
+    if (slot.isNow) {
+      const np1 = polar(r - strokeW / 2 - 3, i * 15);
+      const np2 = polar(r + strokeW / 2 + 3, i * 15);
+      paths += `<line x1="${np1.x.toFixed(1)}" y1="${np1.y.toFixed(1)}" x2="${np2.x.toFixed(1)}" y2="${np2.y.toFixed(1)}" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>`;
+    }
+
+    if (i % 3 === 0) {
+      const lp = polar(labelR, i * 15);
+      paths += `<text x="${lp.x.toFixed(1)}" y="${lp.y.toFixed(1)}" fill="#93a1b8" font-size="10" font-weight="600" text-anchor="middle" dominant-baseline="central">${String(slot.hour).padStart(2, '0')}</text>`;
+    }
+  }
+
+  const centerText = `
+    <text x="${cx}" y="${cy - 8}" fill="#eef2f8" font-size="14" font-weight="700" text-anchor="middle">${labelTitle}</text>
+    <text x="${cx}" y="${cy + 12}" fill="#86efac" font-size="11" font-weight="600" text-anchor="middle">${formatDurationMinutes(totalOnMin)} світла</text>
+  `;
+
+  els.clockView.innerHTML = `<svg class="clock-svg" viewBox="0 0 240 240">${paths}${centerText}</svg>`;
+}
+
+function renderDaySchedule() {
+  const now = new Date();
+  const data = getHoursForDate(state.selectedDate, state.focusedQueue, now);
+  if (!data) return;
+
+  const { hours, chronoSegs, isNext24, isCombined } = data;
+  const totalOffMin = chronoSegs.filter((s) => s.stateKind === 'off').reduce((acc, iv) => acc + (iv.endMin - iv.startMin), 0);
+  const totalOnMin = chronoSegs.filter((s) => s.stateKind === 'on' || s.stateKind === 'partial').reduce((acc, iv) => acc + (iv.endMin - iv.startMin), 0);
+
+  els.totalOnBadge.textContent = isCombined
+    ? `Є (хоч десь): ${formatDurationMinutes(totalOnMin)}`
+    : `Світло: ${formatDurationMinutes(totalOnMin)}`;
+  els.totalOffBadge.textContent = `Без світла: ${formatDurationMinutes(totalOffMin)}`;
+
+  const titleLabel = isCombined ? `Спільно (${state.selectedQueues.join(', ')})` : `Підчерга ${state.focusedQueue}`;
+  els.daySummary.textContent = isNext24
+    ? `${titleLabel} · наступні 24 год`
+    : `${titleLabel} · зі світлом ${formatDurationMinutes(totalOnMin)} / без світла ${formatDurationMinutes(totalOffMin)}`;
+
+  if (els.togglePastBtn) {
+  els.togglePastBtn.addEventListener('click', () => {
+    state.showPast = !state.showPast;
+    renderDaySchedule();
+  });
+}
+
+if (els.viewToggle) {
+    els.viewToggle.querySelectorAll('.view-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.view === state.viewMode);
+    });
+  }
+
+  if (state.viewMode === 'clock') {
+    els.hourBlocksGrid.classList.add('hidden');
+    els.clockView.classList.remove('hidden');
+    renderClockView(hours, totalOnMin, isCombined ? 'Спільно' : state.focusedQueue);
+  } else {
+    els.clockView.classList.add('hidden');
+    els.hourBlocksGrid.classList.remove('hidden');
+    els.hourBlocksGrid.innerHTML = '';
+    for (const slot of hours) {
+      const cell = document.createElement('div');
+      const stateCls = !slot.hasData ? '' : `is-${slot.stateKind}`;
+      cell.className = `hour-cell ${stateCls}${slot.isNow ? ' is-now' : ''}${slot.isPast ? ' is-past' : ''}`;
+      cell.title = slot.title;
+
+      const num = document.createElement('span');
+      num.className = 'hour-cell-num';
+      num.textContent = String(slot.hour).padStart(2, '0');
+      cell.appendChild(num);
+      els.hourBlocksGrid.appendChild(cell);
+    }
+  }
+
+  renderChronologyList(chronoSegs);
+}
+
+function renderChronologyList(segs) {
+  const pastCount = segs.filter((s) => s.isPast).length;
+  if (els.togglePastBtn) {
+    els.togglePastBtn.classList.toggle('hidden', pastCount === 0);
+    els.togglePastBtn.textContent = state.showPast ? `Сховати минулі (${pastCount}) ▴` : `Минулі (${pastCount}) ▾`;
+  }
+
+  const visibleSegs = state.showPast ? segs : segs.filter((s) => !s.isPast);
+  els.chronologyList.innerHTML = '';
+
+  for (const seg of visibleSegs) {
+    const li = document.createElement('li');
+    li.className = `chrono-item is-${seg.stateKind}${seg.isCurrent ? ' is-current' : ''}${seg.isPast ? ' is-past' : ''}`;
+
+    const top = document.createElement('div');
+    top.className = 'chrono-top';
 
     const time = document.createElement('span');
     time.className = 'chrono-time';
-    time.textContent = `${formatTimeFromMs(item.startMs)} – ${formatTimeFromMs(item.endMs)}`;
-
-    const status = document.createElement('span');
-    status.className = 'chrono-status';
-    status.textContent = `${label}${isCurrent ? ' · зараз' : ''}`;
-
-    left.appendChild(time);
-    left.appendChild(status);
+    time.textContent = `${seg.start}–${seg.end}`;
 
     const dur = document.createElement('span');
     dur.className = 'chrono-duration';
-    dur.textContent = formatDurationMinutes(Math.round((item.endMs - item.startMs) / 60000));
+    dur.textContent = formatDurationMinutes(seg.endMin - seg.startMin);
 
-    li.appendChild(left);
-    li.appendChild(dur);
-    els.compareRows.appendChild(li);
+    top.appendChild(time);
+    top.appendChild(dur);
+
+    const status = document.createElement('span');
+    status.className = 'chrono-status';
+    status.textContent = `${seg.label}${seg.isCurrent ? ' · зараз' : ''}`;
+
+    li.appendChild(top);
+    li.appendChild(status);
+    els.chronologyList.appendChild(li);
   }
 }
 
@@ -876,6 +923,13 @@ if (els.resetQueuesBtn) {
     e.preventDefault();
     e.stopPropagation();
     resetToDefaultQueues();
+  });
+}
+
+if (els.togglePastBtn) {
+  els.togglePastBtn.addEventListener('click', () => {
+    state.showPast = !state.showPast;
+    renderDaySchedule();
   });
 }
 
