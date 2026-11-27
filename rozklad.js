@@ -112,21 +112,29 @@ async function getScheduleForRoute(shortNameQuery) {
   const html = await fetchHtml(url);
   const tables = [...html.matchAll(/<table[^>]*>([\s\S]*?)<\/table>/gi)].map((m) => parseScheduleTable(m[1]));
 
-  // khm.rozklad.in.ua renders up to 4 tables: [dir1_workdays, dir1_weekends, dir2_workdays, dir2_weekends]
+  // khm.rozklad.in.ua sometimes renders duplicate mobile/desktop tables;
+  // only include the second direction if its times actually differ.
+  const dir1Workdays = tables[0] || { byHour: [], times: [] };
+  const dir1Weekends = tables[1] || dir1Workdays;
+  const hasDistinctDir2 =
+    tables[2] &&
+    tables[2].times.length > 0 &&
+    JSON.stringify(tables[2].times) !== JSON.stringify(dir1Workdays.times);
+
   const data = {
     sourceUrl: url,
     shortName: entry.shortName,
     name: entry.name,
     directions: [
       {
-        label: 'Прямий напрямок (від початкової)',
-        workdays: tables[0] || { byHour: [], times: [] },
-        weekends: tables[1] || tables[0] || { byHour: [], times: [] },
+        label: entry.name,
+        workdays: dir1Workdays,
+        weekends: dir1Weekends,
       },
-      ...(tables[2]
+      ...(hasDistinctDir2
         ? [
             {
-              label: 'Зворотній напрямок (від кінцевої)',
+              label: 'Зворотній напрямок',
               workdays: tables[2],
               weekends: tables[3] || tables[2],
             },
