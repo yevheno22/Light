@@ -90,6 +90,16 @@ test('HTTP server serves static assets and health endpoint', async () => {
 
     const jsRes = await fetch(`http://127.0.0.1:${port}/app.js`);
     assert.equal(jsRes.status, 200);
+
+    const manifestRes = await fetch(`http://127.0.0.1:${port}/manifest.webmanifest`);
+    assert.equal(manifestRes.status, 200);
+    assert.ok((manifestRes.headers.get('content-type') || '').includes('application/manifest+json'));
+
+    const swRes = await fetch(`http://127.0.0.1:${port}/sw.js`);
+    assert.equal(swRes.status, 200);
+
+    const iconRes = await fetch(`http://127.0.0.1:${port}/icon.svg`);
+    assert.equal(iconRes.status, 200);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

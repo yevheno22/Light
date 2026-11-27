@@ -42,6 +42,8 @@ const els = {
   daySummary: document.getElementById('daySummary'),
   timelineBar: document.getElementById('timelineBar'),
   timelineHours: document.getElementById('timelineHours'),
+  compareSection: document.getElementById('compareSection'),
+  compareRows: document.getElementById('compareRows'),
   onList: document.getElementById('onList'),
   offList: document.getElementById('offList'),
   totalOnBadge: document.getElementById('totalOnBadge'),
@@ -331,7 +333,29 @@ function buildStatusCardElement(queueId, nowMs) {
   card.appendChild(main);
   card.appendChild(countdownBox);
 
-  return { card, isOn: current ? current.isOn : null };
+  return { card, isOn: current ? current.isOn : null, endMs: current ? current.endMs : null };
+}
+
+function updateDocumentTitle(statuses, nowMs) {
+  if (!statuses.length) return;
+  const parts = statuses.map((s) => {
+    const icon = s.isOn === true ? '🟢' : s.isOn === false ? '🔴' : '⚪';
+    return `${icon}${s.queueId}`;
+  });
+  const soonestEnd = statuses
+    .map((s) => s.endMs)
+    .filter((ms) => typeof ms === 'number' && ms > nowMs)
+    .sort((a, b) => a - b)[0];
+
+  if (soonestEnd) {
+    const minsLeft = Math.max(0, Math.ceil((soonestEnd - nowMs) / 60000));
+    const h = Math.floor(minsLeft / 60);
+    const m = minsLeft % 60;
+    const shortTimer = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    document.title = `${parts.join(' ')} · ${shortTimer} | Світло`;
+  } else {
+    document.title = `${parts.join(' ')} | Графік світла`;
+  }
 }
 
 function renderLiveStatus() {
@@ -344,13 +368,17 @@ function renderLiveStatus() {
   els.statusGrid.innerHTML = '';
   let anyOn = false;
   let anyOff = false;
+  const statuses = [];
 
   for (const sq of state.selectedQueues) {
-    const { card, isOn } = buildStatusCardElement(sq, nowMs);
+    const { card, isOn, endMs } = buildStatusCardElement(sq, nowMs);
     if (isOn === true) anyOn = true;
     if (isOn === false) anyOff = true;
+    statuses.push({ queueId: sq, isOn, endMs });
     els.statusGrid.appendChild(card);
   }
+
+  updateDocumentTitle(statuses, nowMs);
 
   els.headerDot.classList.remove('is-on', 'is-off');
   if (anyOn) els.headerDot.classList.add('is-on');
@@ -408,6 +436,107 @@ function renderDaySchedule() {
 
   renderIntervalList(els.onList, q.on, day.date === todayIso, nowMinutes, 'Протягом доби світла не буде');
   renderIntervalList(els.offList, q.off, day.date === todayIso, nowMinutes, 'Відключень не заплановано');
+  renderCompareTimelines(day, day.date === todayIso, nowMinutes);
+}
+
+function renderCompareTimelines(day, isToday, nowMinutes) {
+  if (!els.compareSection || !els.compareRows) return;
+
+  if (state.selectedQueues.length < 2) {
+    els.compareSection.classList.add('hidden');
+    els.compareRows.innerHTML = '';
+    return;
+  }
+
+  els.compareSection.classList.remove('hidden');
+  els.compareRows.innerHTML = '';
+
+  const points = new Set([0, 1440]);
+  for (const sq of state.selectedQueues) {
+    const q = day.queues[sq];
+    if (!q) continue;
+    for (const iv of q.off) {
+      points.add(iv.startMin);
+      points.add(iv.endMin);
+    }
+  }
+  const sortedPoints = Array.from(points).sort((a, b) => a - b);
+
+  // Build individual queue rows
+  for (const sq of state.selectedQueues) {
+    const q = day.queues[sq];
+    if (!q) continue;
+    const segs = [
+      ...q.on.map((iv) => ({ ...iv, cls: 'seg-on', label: 'Світло є' })),
+      ...q.off.map((iv) => ({ ...iv, cls: 'seg-off', label: 'Відключення' })),
+    ].sort((a, b) => a.startMin - b.startMin);
+
+    els.compareRows.appendChild(buildCompareRow(sq, segs, isToday, nowMinutes, false));
+  }
+
+  // Build combined intersection row
+  const summarySegs = [];
+  for (let i = 0; i < sortedPoints.length - 1; i++) {
+    const startMin = sortedPoints[i];
+    const endMin = sortedPoints[i + 1];
+    if (endMin <= startMin) continue;
+
+    const mid = (startMin + endMin) / 2;
+    let onCount = 0;
+    for (const sq of state.selectedQueues) {
+      const q = day.queues[sq];
+      const isOff = q?.off.some((iv) => mid >= iv.startMin && mid < iv.endMin);
+      if (!isOff) onCount++;
+    }
+
+    let cls = 'seg-off';
+    let label = 'Світла немає ніде';
+    if (onCount === state.selectedQueues.length) {
+      cls = 'seg-on';
+      label = 'Світло є на всіх';
+    } else if (onCount > 0) {
+      cls = 'seg-partial';
+      label = `Світло частково (${onCount}/${state.selectedQueues.length})`;
+    }
+
+    const start = `${String(Math.floor(startMin / 60)).padStart(2, '0')}:${String(startMin % 60).padStart(2, '0')}`;
+    const end = `${String(Math.floor(endMin / 60)).padStart(2, '0')}:${String(endMin % 60).padStart(2, '0')}`;
+    summarySegs.push({ startMin, endMin, start, end, cls, label });
+  }
+
+  els.compareRows.appendChild(buildCompareRow('Спільно', summarySegs, isToday, nowMinutes, true));
+}
+
+function buildCompareRow(labelText, segs, isToday, nowMinutes, isSummary) {
+  const row = document.createElement('div');
+  row.className = 'compare-row';
+
+  const label = document.createElement('div');
+  label.className = `compare-label${isSummary ? ' is-summary' : ''}`;
+  label.textContent = labelText;
+
+  const bar = document.createElement('div');
+  bar.className = 'compare-bar';
+
+  for (const seg of segs) {
+    const el = document.createElement('div');
+    el.className = `timeline-seg ${seg.cls}`;
+    el.style.left = `${(seg.startMin / 1440) * 100}%`;
+    el.style.width = `${((seg.endMin - seg.startMin) / 1440) * 100}%`;
+    el.title = `${labelText} · ${seg.label}: ${seg.start}–${seg.end}`;
+    bar.appendChild(el);
+  }
+
+  if (isToday) {
+    const marker = document.createElement('div');
+    marker.className = 'timeline-now';
+    marker.style.left = `${(nowMinutes / 1440) * 100}%`;
+    bar.appendChild(marker);
+  }
+
+  row.appendChild(label);
+  row.appendChild(bar);
+  return row;
 }
 
 function renderIntervalList(container, intervals, isToday, nowMinutes, emptyText) {
@@ -558,6 +687,12 @@ async function loadSchedule(forceRefresh = false) {
 }
 
 els.refreshBtn.addEventListener('click', () => loadSchedule(true));
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
 
 loadSchedule(false);
 setInterval(renderLiveStatus, 1000);
