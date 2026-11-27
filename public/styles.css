@@ -474,13 +474,232 @@ h3 {
   border-radius: 4px;
 }
 
-.timeline-hours {
+.queue-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.queue-summary::-webkit-details-marker {
+  display: none;
+}
+
+.summary-toggle-hint {
+  font-size: 0.8rem;
+  color: #60a5fa;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.queue-details-body,
+.matrix-details-body {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.queue-selector-card,
+.matrix-card {
+  padding: 14px 16px;
+}
+
+.hour-blocks-grid {
   display: grid;
-  grid-template-columns: repeat(12, 1fr);
-  margin-top: 6px;
-  font-size: 0.72rem;
-  color: var(--text-muted);
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 14px;
+}
+
+.hour-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 2px;
+  border-radius: 6px;
+  border: 1px solid transparent;
   font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.hour-cell-num {
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.hour-cell.is-on {
+  background: rgba(34, 197, 94, 0.22);
+  border-color: rgba(34, 197, 94, 0.35);
+  color: #bbf7d0;
+}
+
+.hour-cell.is-off {
+  background: rgba(239, 68, 68, 0.32);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+}
+
+.hour-cell.is-now {
+  box-shadow: 0 0 0 2px #ffffff;
+  border-color: #ffffff;
+}
+
+.hour-cell.is-past {
+  opacity: 0.55;
+}
+
+.chronology-box {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.chronology-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.chronology-totals {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.total-pill {
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.total-pill-on {
+  background: var(--on-bg);
+  color: #4ade80;
+  border: 1px solid var(--on-border);
+}
+
+.total-pill-off {
+  background: var(--off-bg);
+  color: #f87171;
+  border: 1px solid var(--off-border);
+}
+
+.chronology-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chrono-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(11, 15, 23, 0.55);
+  border-left: 3px solid transparent;
+  font-variant-numeric: tabular-nums;
+}
+
+.chrono-item.is-on {
+  border-left-color: var(--on);
+}
+
+.chrono-item.is-off {
+  border-left-color: var(--off);
+}
+
+.chrono-item.is-current {
+  background: rgba(59, 130, 246, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.45);
+}
+
+.chrono-item.is-past {
+  opacity: 0.55;
+}
+
+.chrono-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.chrono-time {
+  font-weight: 700;
+  font-size: 0.96rem;
+}
+
+.chrono-status {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.chrono-item.is-on .chrono-status {
+  color: #86efac;
+}
+
+.chrono-item.is-off .chrono-status {
+  color: #fca5a5;
+}
+
+.chrono-duration {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.compare-diff {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 0.82rem;
+  color: #fde68a;
+}
+
+.timeline-now-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #ffffff;
+  box-shadow: 0 0 6px #ffffff;
+  z-index: 3;
+}
+
+@media (max-width: 640px) {
+  .hour-blocks-grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+
+  .status-card {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+
+  .status-headline {
+    font-size: 1.25rem;
+  }
+
+  .countdown-box {
+    padding: 10px 12px;
+  }
+
+  .countdown-timer {
+    font-size: 1.65rem;
+  }
 }
 
 .compare-section {
@@ -691,6 +910,18 @@ h3 {
   background: var(--surface-2);
   color: var(--text-muted);
   font-weight: 600;
+}
+
+.matrix-table th.queue-col,
+.matrix-table td.queue-label {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+}
+
+.matrix-table th.col-now {
+  background: #ffffff;
+  color: #0b0f17;
 }
 
 .matrix-table td.queue-label {

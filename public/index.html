@@ -37,15 +37,20 @@
     <div class="alert-banner hidden" id="alertBanner"></div>
 
     <section class="card queue-selector-card">
-      <div class="section-header">
-        <div class="selected-title-wrap">
-          <h2>Твої підчерги</h2>
-          <span class="selected-pill" id="selectedQueuesLabel">Обрано: —</span>
-          <button class="btn-reset hidden" id="resetQueuesBtn" type="button">Скинути до моїх</button>
+      <details class="queue-details" id="queueDetails">
+        <summary class="queue-summary">
+          <div class="selected-title-wrap">
+            <h2>Твої підчерги</h2>
+            <span class="selected-pill" id="selectedQueuesLabel">Обрано: —</span>
+            <button class="btn-reset hidden" id="resetQueuesBtn" type="button">Скинути до моїх</button>
+          </div>
+          <span class="summary-toggle-hint">Змінити ▾</span>
+        </summary>
+        <div class="queue-details-body">
+          <span class="hint">Клік додає/прибирає · зберігається локально</span>
+          <div class="queue-grid" id="queueGrid"></div>
         </div>
-        <span class="hint">Клік додає/прибирає · зберігається локально</span>
-      </div>
-      <div class="queue-grid" id="queueGrid"></div>
+      </details>
     </section>
 
     <section class="status-grid" id="statusGrid"></section>
@@ -57,10 +62,7 @@
       </div>
       <div class="day-summary" id="daySummary"></div>
 
-      <div class="timeline-wrapper">
-        <div class="timeline-bar" id="timelineBar"></div>
-        <div class="timeline-hours" id="timelineHours"></div>
-      </div>
+      <div class="hour-blocks-grid" id="hourBlocksGrid"></div>
 
       <div class="compare-section hidden" id="compareSection">
         <div class="compare-header">
@@ -72,36 +74,34 @@
           </div>
         </div>
         <div class="compare-rows" id="compareRows"></div>
+        <div class="compare-diff" id="compareDiff"></div>
       </div>
 
-      <div class="intervals-columns">
-        <div class="intervals-box intervals-on">
-          <div class="intervals-title">
-            <span class="dot dot-on"></span>
-            <h3>Коли світло буде</h3>
-            <span class="total-badge" id="totalOnBadge">0 год</span>
+      <div class="chronology-box">
+        <div class="chronology-header">
+          <h3>Розклад по порядку</h3>
+          <div class="chronology-totals">
+            <span class="total-pill total-pill-on" id="totalOnBadge">0 год</span>
+            <span class="total-pill total-pill-off" id="totalOffBadge">0 год</span>
           </div>
-          <ul class="intervals-list" id="onList"></ul>
         </div>
-        <div class="intervals-box intervals-off">
-          <div class="intervals-title">
-            <span class="dot dot-off"></span>
-            <h3>Коли світла не буде</h3>
-            <span class="total-badge" id="totalOffBadge">0 год</span>
-          </div>
-          <ul class="intervals-list" id="offList"></ul>
-        </div>
+        <ul class="chronology-list" id="chronologyList"></ul>
       </div>
     </section>
 
     <section class="card matrix-card">
-      <div class="section-header">
-        <h2>Усі підчерги на <span id="matrixDateLabel">—</span></h2>
-        <span class="hint">Клікни на рядок, щоб обрати підчергу</span>
-      </div>
-      <div class="matrix-scroll">
-        <table class="matrix-table" id="matrixTable"></table>
-      </div>
+      <details class="matrix-details" id="matrixDetails">
+        <summary class="queue-summary">
+          <h2>Усі підчерги на <span id="matrixDateLabel">—</span></h2>
+          <span class="summary-toggle-hint">Розгорнути ▾</span>
+        </summary>
+        <div class="matrix-details-body">
+          <span class="hint">Клікни на рядок, щоб обрати підчергу</span>
+          <div class="matrix-scroll">
+            <table class="matrix-table" id="matrixTable"></table>
+          </div>
+        </div>
+      </details>
     </section>
   </div>
 

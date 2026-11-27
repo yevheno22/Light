@@ -41,12 +41,11 @@ const els = {
   dayTabs: document.getElementById('dayTabs'),
   activeQueueTabs: document.getElementById('activeQueueTabs'),
   daySummary: document.getElementById('daySummary'),
-  timelineBar: document.getElementById('timelineBar'),
-  timelineHours: document.getElementById('timelineHours'),
+  hourBlocksGrid: document.getElementById('hourBlocksGrid'),
   compareSection: document.getElementById('compareSection'),
   compareRows: document.getElementById('compareRows'),
-  onList: document.getElementById('onList'),
-  offList: document.getElementById('offList'),
+  compareDiff: document.getElementById('compareDiff'),
+  chronologyList: document.getElementById('chronologyList'),
   totalOnBadge: document.getElementById('totalOnBadge'),
   totalOffBadge: document.getElementById('totalOffBadge'),
   matrixDateLabel: document.getElementById('matrixDateLabel'),
@@ -417,48 +416,78 @@ function renderDaySchedule() {
   const totalOffMin = q.off.reduce((acc, iv) => acc + (iv.endMin - iv.startMin), 0);
   const totalOnMin = 1440 - totalOffMin;
 
-  els.totalOnBadge.textContent = formatDurationMinutes(totalOnMin);
-  els.totalOffBadge.textContent = formatDurationMinutes(totalOffMin);
+  els.totalOnBadge.textContent = `Світло: ${formatDurationMinutes(totalOnMin)}`;
+  els.totalOffBadge.textContent = `Без світла: ${formatDurationMinutes(totalOffMin)}`;
   els.daySummary.textContent = `Підчерга ${state.focusedQueue} · зі світлом ${formatDurationMinutes(totalOnMin)} / без світла ${formatDurationMinutes(totalOffMin)}`;
 
+  const now = new Date();
+  const todayIso = formatLocalIsoDate(now);
+  const isToday = day.date === todayIso;
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const currentHour = now.getHours();
+
+  // 24-hour readable block grid (with explicit hour numbers)
+  els.hourBlocksGrid.innerHTML = '';
+  for (let h = 0; h < 24; h++) {
+    const hourStart = h * 60;
+    const hourEnd = (h + 1) * 60;
+    const isOff = q.off.some((iv) => iv.startMin < hourEnd && iv.endMin > hourStart);
+    const isNow = isToday && h === currentHour;
+    const isPast = isToday && h < currentHour;
+
+    const cell = document.createElement('div');
+    cell.className = `hour-cell ${isOff ? 'is-off' : 'is-on'}${isNow ? ' is-now' : ''}${isPast ? ' is-past' : ''}`;
+    cell.title = `${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00 · ${isOff ? 'Відключення' : 'Світло є'}`;
+
+    const num = document.createElement('span');
+    num.className = 'hour-cell-num';
+    num.textContent = String(h).padStart(2, '0');
+
+    cell.appendChild(num);
+    els.hourBlocksGrid.appendChild(cell);
+  }
+
+  // Unified chronological schedule list
   const segs = [
     ...q.on.map((iv) => ({ ...iv, isOn: true })),
     ...q.off.map((iv) => ({ ...iv, isOn: false })),
   ].sort((a, b) => a.startMin - b.startMin);
 
-  els.timelineBar.innerHTML = '';
+  renderChronologyList(segs, isToday, nowMinutes);
+  renderCompareTimelines(day, isToday, nowMinutes);
+}
+
+function renderChronologyList(segs, isToday, nowMinutes) {
+  els.chronologyList.innerHTML = '';
   for (const seg of segs) {
-    const el = document.createElement('div');
-    el.className = `timeline-seg ${seg.isOn ? 'seg-on' : 'seg-off'}`;
-    const leftPct = (seg.startMin / 1440) * 100;
-    const widthPct = ((seg.endMin - seg.startMin) / 1440) * 100;
-    el.style.left = `${leftPct}%`;
-    el.style.width = `${widthPct}%`;
-    el.title = `${seg.isOn ? 'Світло є' : 'Відключення'}: ${seg.start}–${seg.end}`;
-    els.timelineBar.appendChild(el);
+    const isCurrent = isToday && nowMinutes >= seg.startMin && nowMinutes < seg.endMin;
+    const isPast = isToday && seg.endMin <= nowMinutes;
+
+    const li = document.createElement('li');
+    li.className = `chrono-item ${seg.isOn ? 'is-on' : 'is-off'}${isCurrent ? ' is-current' : ''}${isPast ? ' is-past' : ''}`;
+
+    const left = document.createElement('div');
+    left.className = 'chrono-left';
+
+    const time = document.createElement('span');
+    time.className = 'chrono-time';
+    time.textContent = `${seg.start} – ${seg.end}`;
+
+    const status = document.createElement('span');
+    status.className = 'chrono-status';
+    status.textContent = `${seg.isOn ? 'Світло є' : 'Відключення'}${isCurrent ? ' · зараз' : ''}`;
+
+    left.appendChild(time);
+    left.appendChild(status);
+
+    const dur = document.createElement('span');
+    dur.className = 'chrono-duration';
+    dur.textContent = formatDurationMinutes(seg.endMin - seg.startMin);
+
+    li.appendChild(left);
+    li.appendChild(dur);
+    els.chronologyList.appendChild(li);
   }
-
-  const now = new Date();
-  const todayIso = formatLocalIsoDate(now);
-  const nowMinutes = now.getHours() * 60 + now.getMinutes();
-
-  if (day.date === todayIso) {
-    const marker = document.createElement('div');
-    marker.className = 'timeline-now';
-    marker.style.left = `${(nowMinutes / 1440) * 100}%`;
-    els.timelineBar.appendChild(marker);
-  }
-
-  els.timelineHours.innerHTML = '';
-  for (let h = 0; h < 24; h += 2) {
-    const span = document.createElement('span');
-    span.textContent = String(h).padStart(2, '0');
-    els.timelineHours.appendChild(span);
-  }
-
-  renderIntervalList(els.onList, q.on, day.date === todayIso, nowMinutes, 'Протягом доби світла не буде');
-  renderIntervalList(els.offList, q.off, day.date === todayIso, nowMinutes, 'Відключень не заплановано');
-  renderCompareTimelines(day, day.date === todayIso, nowMinutes);
 }
 
 function renderCompareTimelines(day, isToday, nowMinutes) {
@@ -527,6 +556,16 @@ function renderCompareTimelines(day, isToday, nowMinutes) {
   }
 
   els.compareRows.appendChild(buildCompareRow('Спільно', summarySegs, isToday, nowMinutes, true));
+
+  const partialSegs = summarySegs.filter((s) => s.cls === 'seg-partial');
+  if (els.compareDiff) {
+    if (partialSegs.length === 0) {
+      els.compareDiff.textContent = 'Графіки обраних підчерг повністю збігаються протягом доби.';
+    } else {
+      const ranges = partialSegs.map((s) => `${s.start}–${s.end}`).join(', ');
+      els.compareDiff.textContent = `Розбіжності (світло є лише на частині): ${ranges}`;
+    }
+  }
 }
 
 function buildCompareRow(labelText, segs, isToday, nowMinutes, isSummary) {
@@ -551,7 +590,7 @@ function buildCompareRow(labelText, segs, isToday, nowMinutes, isSummary) {
 
   if (isToday) {
     const marker = document.createElement('div');
-    marker.className = 'timeline-now';
+    marker.className = 'timeline-now-line';
     marker.style.left = `${(nowMinutes / 1440) * 100}%`;
     bar.appendChild(marker);
   }
@@ -559,34 +598,6 @@ function buildCompareRow(labelText, segs, isToday, nowMinutes, isSummary) {
   row.appendChild(label);
   row.appendChild(bar);
   return row;
-}
-
-function renderIntervalList(container, intervals, isToday, nowMinutes, emptyText) {
-  container.innerHTML = '';
-  if (!intervals.length) {
-    const li = document.createElement('li');
-    li.className = 'interval-item';
-    li.textContent = emptyText;
-    container.appendChild(li);
-    return;
-  }
-
-  for (const iv of intervals) {
-    const li = document.createElement('li');
-    const isCurrent = isToday && nowMinutes >= iv.startMin && nowMinutes < iv.endMin;
-    li.className = `interval-item${isCurrent ? ' is-current' : ''}`;
-
-    const timeSpan = document.createElement('span');
-    timeSpan.textContent = `${iv.start} – ${iv.end}${isCurrent ? ' (зараз)' : ''}`;
-
-    const durSpan = document.createElement('span');
-    durSpan.className = 'interval-duration';
-    durSpan.textContent = formatDurationMinutes(iv.endMin - iv.startMin);
-
-    li.appendChild(timeSpan);
-    li.appendChild(durSpan);
-    container.appendChild(li);
-  }
 }
 
 function renderMatrix() {
@@ -604,12 +615,18 @@ function renderMatrix() {
   const thead = document.createElement('thead');
   const headRow = document.createElement('tr');
   const corner = document.createElement('th');
+  corner.className = 'queue-col';
   corner.textContent = 'Черга';
   headRow.appendChild(corner);
 
+  let nowHeaderCell = null;
   for (let h = 0; h < 24; h++) {
     const th = document.createElement('th');
     th.textContent = String(h).padStart(2, '0');
+    if (isToday && h === currentHour) {
+      th.className = 'col-now';
+      nowHeaderCell = th;
+    }
     headRow.appendChild(th);
   }
   thead.appendChild(headRow);
@@ -641,6 +658,13 @@ function renderMatrix() {
     tbody.appendChild(tr);
   }
   table.appendChild(tbody);
+
+  // Auto-scroll horizontal table to current hour on today's schedule
+  const scrollBox = table.parentElement;
+  if (scrollBox && nowHeaderCell) {
+    const targetLeft = Math.max(0, nowHeaderCell.offsetLeft - scrollBox.clientWidth / 2 + nowHeaderCell.offsetWidth / 2);
+    scrollBox.scrollLeft = targetLeft;
+  }
 }
 
 function renderAll() {
@@ -710,7 +734,18 @@ async function loadSchedule(forceRefresh = false) {
 
 els.refreshBtn.addEventListener('click', () => loadSchedule(true));
 if (els.resetQueuesBtn) {
-  els.resetQueuesBtn.addEventListener('click', resetToDefaultQueues);
+  els.resetQueuesBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    resetToDefaultQueues();
+  });
+}
+
+const matrixDetails = document.getElementById('matrixDetails');
+if (matrixDetails) {
+  matrixDetails.addEventListener('toggle', () => {
+    if (matrixDetails.open) renderMatrix();
+  });
 }
 
 if ('serviceWorker' in navigator) {
