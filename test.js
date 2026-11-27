@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseHoeHtml, computeLightIntervals, SUBQUEUES } = require('./parser');
-const { parseQueuesFromHtml } = require('./address-lookup');
+const { parseQueuesFromHtml, stripAddressDecorations } = require('./address-lookup');
 const { createServer } = require('./server');
 
 test('computeLightIntervals handles empty and overlapping intervals', () => {
@@ -30,6 +30,11 @@ test('parseQueuesFromHtml extracts multiple GPV subqueues', () => {
     <p>У разі застосування графіка аварійних відключень (ГАВ) ваша адреса відноситься до черги: 2</p>
   `;
   assert.deepEqual(parseQueuesFromHtml(sample), ['1.1', '4.1']);
+});
+
+test('stripAddressDecorations strips prefixes and parentheticals', () => {
+  assert.equal(stripAddressDecorations('м. Тестове (Тестова громада)'), 'Тестове');
+  assert.equal(stripAddressDecorations('вул. Центральна'), 'Центральна');
 });
 
 test('parseHoeHtml parses real hoe.com.ua snapshot accurately', () => {

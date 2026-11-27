@@ -57,6 +57,27 @@ function normalizeStr(str) {
     .trim();
 }
 
+function stripAddressDecorations(str) {
+  return String(str || '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\b(м|с|смт|село|місто|вул|вулиця|пров|провулок|просп|проспект|бульв|бульвар|пл|площа|наб|набережна|туп|тупик)\.?\s+/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function queryWithFallback(buildUrl, rawQuery) {
+  const first = await fetchJson(buildUrl(rawQuery));
+  if (Array.isArray(first) && first.length > 0) return first;
+
+  const cleaned = stripAddressDecorations(rawQuery);
+  if (cleaned && normalizeStr(cleaned) !== normalizeStr(rawQuery)) {
+    const second = await fetchJson(buildUrl(cleaned));
+    if (Array.isArray(second) && second.length > 0) return second;
+  }
+
+  return first;
+}
+
 function pickBestMatch(items, query) {
   if (!Array.isArray(items) || items.length === 0) return null;
   const q = normalizeStr(query);
@@ -81,16 +102,18 @@ async function lookupQueuesByAddress({ settlement, street, house }) {
     throw new Error('Потрібні параметри: settlement, street, house');
   }
 
-  const settlements = await fetchJson(
-    `${BASE_URL}/settlements?term=${encodeURIComponent(settlement)}`
+  const settlements = await queryWithFallback(
+    (q) => `${BASE_URL}/settlements?term=${encodeURIComponent(q)}`,
+    settlement
   );
   const matchedSettlement = pickBestMatch(settlements, settlement);
   if (!matchedSettlement) {
     throw new Error(`Населений пункт не знайдено: ${settlement}`);
   }
 
-  const streets = await fetchJson(
-    `${BASE_URL}/streets/${encodeURIComponent(matchedSettlement.id)}?term=${encodeURIComponent(street)}`
+  const streets = await queryWithFallback(
+    (q) => `${BASE_URL}/streets/${encodeURIComponent(matchedSettlement.id)}?term=${encodeURIComponent(q)}`,
+    street
   );
   const matchedStreet = pickBestMatch(streets, street);
   if (!matchedStreet) {
@@ -129,4 +152,5 @@ async function lookupQueuesByAddress({ settlement, street, house }) {
 module.exports = {
   lookupQueuesByAddress,
   parseQueuesFromHtml,
+  stripAddressDecorations,
 };
