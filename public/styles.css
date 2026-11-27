@@ -483,8 +483,10 @@ h3 {
   list-style: none;
 }
 
-.queue-summary::-webkit-details-marker {
+.queue-summary::-webkit-details-marker,
+.queue-summary::marker {
   display: none;
+  content: '';
 }
 
 .summary-toggle-hint {

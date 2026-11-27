@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'light-schedule-v1';
+const CACHE_NAME = 'light-schedule-v2';
 const APP_SHELL = [
   './',
   './index.html',
@@ -53,9 +53,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for HTML/CSS/JS so updates appear quickly, with offline cache fallback
+  // Network-first (bypassing HTTP cache) for HTML/CSS/JS so versions never mismatch
   event.respondWith(
-    fetch(request)
+    fetch(new Request(request, { cache: 'no-store' }))
       .then((response) => {
         if (response.ok) {
           const copy = response.clone();
