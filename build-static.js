@@ -4,10 +4,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { parseHoeHtml } = require('./parser');
 const { lookupQueuesByAddress } = require('./address-lookup');
+const dozor = require('./dozor');
+const rozklad = require('./rozklad');
 
 const SOURCE_URL = 'https://hoe.com.ua/page/pogodinni-vidkljuchennja';
 const OUT_FILE = path.join(__dirname, 'public', 'data', 'schedule.json');
 const WIDGET_FILE = path.join(__dirname, 'public', 'data', 'widget.json');
+const TRANSPORT_FILE = path.join(__dirname, 'public', 'data', 'transport-54.json');
 
 function formatOffRanges(day, queueId) {
   const off = day?.queues?.[queueId]?.off || [];
@@ -97,6 +100,30 @@ async function main() {
   fs.writeFileSync(OUT_FILE, JSON.stringify(payload, null, 2), 'utf8');
   fs.writeFileSync(WIDGET_FILE, JSON.stringify(widgetPayload, null, 2), 'utf8');
   console.log(`Saved ${parsed.days.length} day(s) to ${OUT_FILE} and ${WIDGET_FILE}`);
+
+  await buildTransportSnapshot(nowIso);
+}
+
+async function buildTransportSnapshot(nowIso) {
+  try {
+    const [route, schedule] = await Promise.all([
+      dozor.getRouteByQuery('54'),
+      rozklad.getScheduleForRoute('54'),
+    ]);
+    if (!route) {
+      console.warn('Transport route 54 not found, skipping transport-54.json');
+      return;
+    }
+    const transportPayload = {
+      route,
+      schedule,
+      fetchedAt: nowIso,
+    };
+    fs.writeFileSync(TRANSPORT_FILE, JSON.stringify(transportPayload), 'utf8');
+    console.log(`Saved route 54 snapshot to ${TRANSPORT_FILE}`);
+  } catch (err) {
+    console.warn(`Transport snapshot skipped: ${err.message}`);
+  }
 }
 
 main().catch((err) => {

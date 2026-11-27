@@ -5,6 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const { parseHoeHtml } = require('./parser');
 const { lookupQueuesByAddress } = require('./address-lookup');
+const dozor = require('./dozor');
+const rozklad = require('./rozklad');
 
 const PORT = Number(process.env.PORT) || 3000;
 const SOURCE_URL = 'https://hoe.com.ua/page/pogodinni-vidkljuchennja';
@@ -152,6 +154,75 @@ function createServer() {
         sendJson(res, 200, { queues });
       } catch (err) {
         sendJson(res, 400, { error: err.message });
+      }
+      return;
+    }
+
+    if (url.pathname === '/api/dozor/routes') {
+      try {
+        const routes = await dozor.getRoutes();
+        sendJson(res, 200, {
+          routes: routes.map((r) => ({ id: r.id, shortName: r.shortName, name: r.name })),
+        });
+      } catch (err) {
+        sendJson(res, 502, { error: err.message });
+      }
+      return;
+    }
+
+    if (url.pathname === '/api/dozor/route') {
+      const q = url.searchParams.get('q') || '54';
+      try {
+        const route = await dozor.getRouteByQuery(q);
+        if (!route) {
+          sendJson(res, 404, { error: `Маршрут "${q}" не знайдено` });
+          return;
+        }
+        const live = await dozor.getLiveVehicles(route.id);
+        sendJson(res, 200, { route, live });
+      } catch (err) {
+        sendJson(res, 502, { error: err.message });
+      }
+      return;
+    }
+
+    if (url.pathname === '/api/dozor/live') {
+      const routeId = url.searchParams.get('routeId') || '1503';
+      try {
+        const live = await dozor.getLiveVehicles(routeId);
+        sendJson(res, 200, live);
+      } catch (err) {
+        sendJson(res, 502, { error: err.message });
+      }
+      return;
+    }
+
+    if (url.pathname === '/api/dozor/arrival') {
+      const stopId = url.searchParams.get('stopId');
+      if (!stopId) {
+        sendJson(res, 400, { error: 'Missing stopId' });
+        return;
+      }
+      try {
+        const data = await dozor.getStopArrivals(stopId);
+        sendJson(res, 200, data);
+      } catch (err) {
+        sendJson(res, 502, { error: err.message });
+      }
+      return;
+    }
+
+    if (url.pathname === '/api/rozklad/route') {
+      const q = url.searchParams.get('q') || '54';
+      try {
+        const schedule = await rozklad.getScheduleForRoute(q);
+        if (!schedule) {
+          sendJson(res, 404, { error: `Розклад для маршруту "${q}" не знайдено` });
+          return;
+        }
+        sendJson(res, 200, schedule);
+      } catch (err) {
+        sendJson(res, 502, { error: err.message });
       }
       return;
     }

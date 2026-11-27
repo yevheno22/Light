@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Транспорт Хмельницького · Маршрутка 54</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    .transport-layout {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      gap: 14px;
+    }
+
+    #map {
+      width: 100%;
+      height: 500px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      z-index: 1;
+    }
+
+    .route-controls {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .route-select,
+    .stop-search {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 0.9rem;
+    }
+
+    .route-select {
+      flex: 1;
+      min-width: 220px;
+    }
+
+    .stop-search {
+      width: 100%;
+      margin-bottom: 10px;
+    }
+
+    .stops-list {
+      list-style: none;
+      max-height: 410px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .stop-item {
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 0.86rem;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .stop-item:hover {
+      border-color: var(--accent);
+    }
+
+    .stop-item.active {
+      border-color: var(--accent);
+      background: rgba(59, 130, 246, 0.16);
+    }
+
+    .arrival-card {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .arrival-list {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .arrival-chip {
+      padding: 6px 12px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+
+    .arrival-chip.is-current-route {
+      background: var(--on-bg);
+      border-color: var(--on-border);
+      color: #4ade80;
+    }
+
+    .rozklad-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+
+    .rozklad-dir {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+
+    .rozklad-dir h3 {
+      margin-bottom: 8px;
+      font-size: 0.9rem;
+    }
+
+    .rozklad-next {
+      font-size: 0.82rem;
+      color: #4ade80;
+      margin-bottom: 8px;
+      font-weight: 600;
+    }
+
+    .rozklad-hours {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 0.82rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .rozklad-row {
+      display: flex;
+      gap: 8px;
+      align-items: baseline;
+    }
+
+    .rozklad-hour {
+      font-weight: 700;
+      min-width: 24px;
+      color: var(--text-muted);
+    }
+
+    .rozklad-mins {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .rozklad-min.is-next {
+      color: #4ade80;
+      font-weight: 700;
+      text-decoration: underline;
+    }
+
+    .rozklad-min.is-past {
+      opacity: 0.45;
+    }
+
+    .stop-idx {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+
+    .live-pill.has-vehicles {
+      background: var(--on-bg);
+      border-color: var(--on-border);
+      color: #4ade80;
+    }
+
+    .bus-marker {
+      background: #22c55e;
+      color: #0b0f17;
+      font-weight: 800;
+      font-size: 11px;
+      border: 2px solid #fff;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    }
+
+    @media (max-width: 820px) {
+      .transport-layout {
+        grid-template-columns: 1fr;
+      }
+
+      #map {
+        height: 360px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="header-title">
+        <div class="logo-dot is-on"></div>
+        <div>
+          <h1 id="routeHeading">Транспорт Хмельницького</h1>
+          <p class="subtitle">Дані з <a href="https://www.city.dozor.tech/ua/khmelnyckyi/city" target="_blank" rel="noopener noreferrer">city.dozor.tech</a> (локальний прототип)</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <a class="btn btn-ghost" href="./">← Графік світла</a>
+        <button class="btn btn-primary" id="refreshLiveBtn" type="button">Оновити GPS</button>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="route-controls">
+        <select class="route-select" id="routeSelect"></select>
+        <span class="live-pill" id="liveCountPill">Завантаження...</span>
+        <span class="hint" id="routeMeta"></span>
+      </div>
+    </section>
+
+    <section class="card arrival-card">
+      <div class="section-header" style="margin-bottom:0;">
+        <h2>Прогноз прибуття: <span id="selectedStopLabel">обери зупинку</span></h2>
+        <span class="hint" id="arrivalUpdatedAt"></span>
+      </div>
+      <div class="arrival-list" id="arrivalList">
+        <span class="hint">Клікни на зупинку на карті або в списку</span>
+      </div>
+    </section>
+
+    <div class="alert-banner hidden" id="scheduleNote"></div>
+
+    <div class="transport-layout">
+      <section class="card">
+        <div id="map"></div>
+      </section>
+
+      <section class="card">
+        <div class="section-header">
+          <h2>Зупинки (<span id="stopsCount">0</span>)</h2>
+          <span class="hint">Клік — показати на карті</span>
+        </div>
+        <input class="stop-search" id="stopSearch" type="search" placeholder="Пошук зупинки..." />
+        <ul class="stops-list" id="stopsList"></ul>
+      </section>
+    </div>
+
+    <section class="card" id="rozkladCard">
+      <div class="section-header" style="margin-bottom:8px;">
+        <div>
+          <h2>Розклад відправлень (khm.rozklad.in.ua)</h2>
+          <span class="hint" id="rozkladSourceHint">Завантаження розкладу...</span>
+        </div>
+        <div class="view-toggle" id="dayTypeToggle">
+          <button type="button" class="view-btn" data-daytype="workdays">Робочі</button>
+          <button type="button" class="view-btn" data-daytype="weekends">Вихідні</button>
+        </div>
+      </div>
+      <div class="rozklad-grid" id="rozkladGrid"></div>
+    </section>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    'use strict';
+
+    const STOP_STORAGE_KEY = 'dozor_selected_stop_v1';
+
+    const isWeekendNow = [0, 6].includes(new Date().getDay());
+
+    const state = {
+      staticMode: window.location.hostname.endsWith('github.io'),
+      staticSnapshot: null,
+      currentRoute: null,
+      rozkladData: null,
+      dayType: isWeekendNow ? 'weekends' : 'workdays',
+      stops: [],
+      selectedStopId: localStorage.getItem(STOP_STORAGE_KEY) || null,
+      map: null,
+      routeLayer: null,
+      stopsLayer: null,
+      vehiclesLayer: null,
+      stopMarkers: new Map(),
+    };
+
+    const els = {
+      routeHeading: document.getElementById('routeHeading'),
+      routeSelect: document.getElementById('routeSelect'),
+      liveCountPill: document.getElementById('liveCountPill'),
+      routeMeta: document.getElementById('routeMeta'),
+      selectedStopLabel: document.getElementById('selectedStopLabel'),
+      arrivalUpdatedAt: document.getElementById('arrivalUpdatedAt'),
+      arrivalList: document.getElementById('arrivalList'),
+      scheduleNote: document.getElementById('scheduleNote'),
+      stopsCount: document.getElementById('stopsCount'),
+      stopSearch: document.getElementById('stopSearch'),
+      stopsList: document.getElementById('stopsList'),
+      refreshLiveBtn: document.getElementById('refreshLiveBtn'),
+      dayTypeToggle: document.getElementById('dayTypeToggle'),
+      rozkladSourceHint: document.getElementById('rozkladSourceHint'),
+      rozkladGrid: document.getElementById('rozkladGrid'),
+    };
+
+    function initMap() {
+      state.map = L.map('map').setView([49.422983, 26.987133], 13);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap',
+      }).addTo(state.map);
+
+      state.routeLayer = L.layerGroup().addTo(state.map);
+      state.stopsLayer = L.layerGroup().addTo(state.map);
+      state.vehiclesLayer = L.layerGroup().addTo(state.map);
+    }
+
+    async function loadStaticSnapshot() {
+      if (state.staticSnapshot) return state.staticSnapshot;
+      const res = await fetch(`data/transport-54.json?t=${Date.now()}`);
+      if (!res.ok) throw new Error('Не вдалося завантажити data/transport-54.json');
+      state.staticSnapshot = await res.json();
+      return state.staticSnapshot;
+    }
+
+    async function loadRoutesList() {
+      if (!state.staticMode) {
+        try {
+          const res = await fetch('/api/dozor/routes');
+          const contentType = res.headers.get('content-type') || '';
+          if (res.ok && contentType.includes('application/json')) {
+            const data = await res.json();
+            els.routeSelect.innerHTML = '';
+            for (const r of data.routes) {
+              const opt = document.createElement('option');
+              opt.value = r.id;
+              opt.textContent = r.name || r.shortName;
+              if (r.shortName === '54') opt.selected = true;
+              els.routeSelect.appendChild(opt);
+            }
+            return;
+          }
+        } catch {
+          // Fallback to static snapshot below
+        }
+      }
+
+      state.staticMode = true;
+      const snap = await loadStaticSnapshot();
+      els.routeSelect.innerHTML = '';
+      const opt = document.createElement('option');
+      opt.value = snap.route.id;
+      opt.textContent = snap.route.name;
+      opt.selected = true;
+      els.routeSelect.appendChild(opt);
+      els.routeSelect.disabled = true;
+      els.refreshLiveBtn.classList.add('hidden');
+    }
+
+    function renderStopsList(filterText = '') {
+      const q = filterText.trim().toLowerCase();
+      const filtered = state.stops.filter((s) => !q || s.name.toLowerCase().includes(q));
+      els.stopsCount.textContent = filtered.length;
+      els.stopsList.innerHTML = '';
+
+      for (const stop of filtered) {
+        const li = document.createElement('li');
+        li.className = `stop-item${String(stop.id) === String(state.selectedStopId) ? ' active' : ''}`;
+
+        const name = document.createElement('span');
+        name.textContent = stop.name;
+
+        const idx = document.createElement('span');
+        idx.className = 'stop-idx';
+        idx.textContent = `#${stop.idx + 1}`;
+
+        li.appendChild(name);
+        li.appendChild(idx);
+
+        li.addEventListener('click', () => {
+          selectStop(stop, true);
+        });
+
+        els.stopsList.appendChild(li);
+      }
+    }
+
+    async function selectStop(stop, centerMap = false) {
+      state.selectedStopId = String(stop.id);
+      localStorage.setItem(STOP_STORAGE_KEY, state.selectedStopId);
+      els.selectedStopLabel.textContent = stop.name;
+      renderStopsList(els.stopSearch.value);
+
+      if (centerMap) {
+        const marker = state.stopMarkers.get(stop.id);
+        if (marker) {
+          state.map.setView([stop.lat, stop.lng], 16, { animate: true });
+          marker.openPopup();
+        }
+      }
+
+      await refreshArrivals();
+    }
+
+    async function refreshArrivals() {
+      if (!state.selectedStopId) return;
+      if (state.staticMode) {
+        els.arrivalUpdatedAt.textContent = '';
+        els.arrivalList.innerHTML = '<span class="hint">Живий прогноз по зупинці доступний лише при локальному запуску сервера (через обмеження CORS у DozoR). <a href="https://www.city.dozor.tech/ua/khmelnyckyi/city" target="_blank" rel="noopener noreferrer">Відкрити DozoR ↗</a></span>';
+        return;
+      }
+      try {
+        const res = await fetch(`/api/dozor/arrival?stopId=${encodeURIComponent(state.selectedStopId)}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Помилка прогнозу');
+
+        els.arrivalUpdatedAt.textContent = `оновлено о ${new Date(data.fetchedAt).toLocaleTimeString('uk-UA')}`;
+        els.arrivalList.innerHTML = '';
+
+        if (!data.arrivals || data.arrivals.length === 0) {
+          const span = document.createElement('span');
+          span.className = 'hint';
+          span.textContent = 'Немає активних рейсів до цієї зупинки зараз';
+          els.arrivalList.appendChild(span);
+          return;
+        }
+
+        // Put current route first
+        const sorted = [...data.arrivals].sort((a, b) => {
+          const aMatch = a.routeId === state.currentRoute?.id ? 0 : 1;
+          const bMatch = b.routeId === state.currentRoute?.id ? 0 : 1;
+          return aMatch - bMatch;
+        });
+
+        for (const arr of sorted) {
+          const chip = document.createElement('span');
+          const isCurrent = arr.routeId === state.currentRoute?.id;
+          chip.className = `arrival-chip${isCurrent ? ' is-current-route' : ''}`;
+          chip.textContent = `№${arr.shortName} · ${arr.timeText}`;
+          els.arrivalList.appendChild(chip);
+        }
+      } catch (err) {
+        els.arrivalList.innerHTML = `<span class="hint">Помилка: ${err.message}</span>`;
+      }
+    }
+
+    function updateVehiclesOnMap(live) {
+      state.vehiclesLayer.clearLayers();
+      const count = live?.count || 0;
+      els.liveCountPill.classList.toggle('has-vehicles', count > 0);
+      els.liveCountPill.textContent = count > 0
+        ? `На лінії: ${count} од.`
+        : 'На лінії: 0 од. (зараз не курсує)';
+
+      for (const v of (live?.vehicles || [])) {
+        if (!v.lat || !v.lng) continue;
+        const icon = L.divIcon({
+          className: 'bus-marker',
+          html: state.currentRoute?.shortName || '🚌',
+          iconSize: [28, 28],
+        });
+        const marker = L.marker([v.lat, v.lng], { icon });
+        const speedStr = v.speed != null ? ` · ${v.speed} км/год` : '';
+        marker.bindPopup(`<b>${state.currentRoute?.name || 'Транспорт'}</b><br/>Борт: ${v.name || v.id}${speedStr}`);
+        marker.addTo(state.vehiclesLayer);
+      }
+    }
+
+    async function loadRoute(query) {
+      let route;
+      let live;
+
+      if (state.staticMode) {
+        const snap = await loadStaticSnapshot();
+        route = snap.route;
+        live = { count: 0, vehicles: [] };
+      } else {
+        const res = await fetch(`/api/dozor/route?q=${encodeURIComponent(query)}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Помилка завантаження маршруту');
+        route = data.route;
+        live = data.live;
+      }
+      state.currentRoute = route;
+      state.stops = route.stops.map((s, idx) => ({ ...s, idx }));
+      els.routeHeading.textContent = route.name || `Маршрут ${route.shortName}`;
+      els.routeMeta.textContent = route.price ? `Проїзд: ${route.price} грн` : '';
+
+      if (route.schedule) {
+        els.scheduleNote.classList.add('hidden');
+      } else {
+        els.scheduleNote.textContent = `Для маршруту "${route.shortName}" DozoR City не публікує розклад відправлень (shd: null) — доступні карта, усі ${route.stops.length} зупинок та живий GPS-рух.`;
+        els.scheduleNote.classList.remove('hidden');
+      }
+
+      state.routeLayer.clearLayers();
+      state.stopsLayer.clearLayers();
+      state.stopMarkers.clear();
+
+      const bounds = [];
+      for (const line of route.lines) {
+        if (line.length > 1) {
+          L.polyline(line, { color: '#3b82f6', weight: 4, opacity: 0.85 }).addTo(state.routeLayer);
+          bounds.push(...line);
+        }
+      }
+
+      for (const stop of state.stops) {
+        if (!stop.lat || !stop.lng) continue;
+        const marker = L.circleMarker([stop.lat, stop.lng], {
+          radius: 5,
+          color: '#ffffff',
+          weight: 1.5,
+          fillColor: '#f59e0b',
+          fillOpacity: 0.95,
+        });
+        marker.bindPopup(`<b>${stop.name}</b>`);
+        marker.on('click', () => selectStop(stop, false));
+        marker.addTo(state.stopsLayer);
+        state.stopMarkers.set(stop.id, marker);
+        bounds.push([stop.lat, stop.lng]);
+      }
+
+      if (bounds.length > 0) {
+        state.map.fitBounds(bounds, { padding: [20, 20] });
+      }
+
+      const initialStop = state.stops.find((s) => String(s.id) === String(state.selectedStopId)) || state.stops[0];
+      if (initialStop) {
+        await selectStop(initialStop, false);
+      } else {
+        renderStopsList(els.stopSearch.value);
+      }
+      updateVehiclesOnMap(live);
+      await loadRozklad(route.shortName);
+    }
+
+    async function loadRozklad(shortName) {
+      els.rozkladGrid.innerHTML = '';
+      els.rozkladSourceHint.textContent = 'Завантаження...';
+      if (state.staticMode) {
+        const snap = await loadStaticSnapshot();
+        if (snap.schedule) {
+          state.rozkladData = snap.schedule;
+          els.rozkladSourceHint.innerHTML = `Джерело: <a href="${state.rozkladData.sourceUrl}" target="_blank" rel="noopener noreferrer">${state.rozkladData.name}</a>`;
+          renderRozklad();
+        } else {
+          els.rozkladSourceHint.textContent = 'Розклад відсутній';
+        }
+        return;
+      }
+      try {
+        const res = await fetch(`/api/rozklad/route?q=${encodeURIComponent(shortName)}`);
+        if (!res.ok) {
+          state.rozkladData = null;
+          els.rozkladSourceHint.textContent = 'На khm.rozklad.in.ua розклад для цього маршруту відсутній';
+          return;
+        }
+        state.rozkladData = await res.json();
+        els.rozkladSourceHint.innerHTML = `Джерело: <a href="${state.rozkladData.sourceUrl}" target="_blank" rel="noopener noreferrer">${state.rozkladData.name}</a>`;
+        renderRozklad();
+      } catch (err) {
+        els.rozkladSourceHint.textContent = `Помилка завантаження розкладу: ${err.message}`;
+      }
+    }
+
+    function renderRozklad() {
+      els.dayTypeToggle.querySelectorAll('.view-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.daytype === state.dayType);
+      });
+
+      if (!state.rozkladData) return;
+      els.rozkladGrid.innerHTML = '';
+
+      const now = new Date();
+      const nowHhMm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+      for (const dir of state.rozkladData.directions) {
+        const table = dir[state.dayType] || { byHour: [], times: [] };
+        const box = document.createElement('div');
+        box.className = 'rozklad-dir';
+
+        const h3 = document.createElement('h3');
+        h3.textContent = dir.label;
+        box.appendChild(h3);
+
+        const nextTimes = table.times.filter((t) => t >= nowHhMm).slice(0, 3);
+        const nextEl = document.createElement('div');
+        nextEl.className = 'rozklad-next';
+        nextEl.textContent = nextTimes.length > 0
+          ? `Найближчі відправлення: ${nextTimes.join(', ')}`
+          : (table.times.length > 0 ? `На сьогодні рейси завершені (перший о ${table.times[0]})` : 'Немає даних');
+        box.appendChild(nextEl);
+
+        const hoursWrap = document.createElement('div');
+        hoursWrap.className = 'rozklad-hours';
+
+        for (const row of table.byHour) {
+          const rowEl = document.createElement('div');
+          rowEl.className = 'rozklad-row';
+
+          const hourEl = document.createElement('span');
+          hourEl.className = 'rozklad-hour';
+          hourEl.textContent = row.hour;
+
+          const minsEl = document.createElement('div');
+          minsEl.className = 'rozklad-mins';
+
+          for (const m of row.minutes) {
+            const fullTime = `${row.hour}:${m}`;
+            const mEl = document.createElement('span');
+            const isNext = nextTimes[0] === fullTime;
+            const isPast = fullTime < nowHhMm;
+            mEl.className = `rozklad-min${isNext ? ' is-next' : ''}${isPast ? ' is-past' : ''}`;
+            mEl.textContent = m;
+            minsEl.appendChild(mEl);
+          }
+
+          rowEl.appendChild(hourEl);
+          rowEl.appendChild(minsEl);
+          hoursWrap.appendChild(rowEl);
+        }
+
+        box.appendChild(hoursWrap);
+        els.rozkladGrid.appendChild(box);
+      }
+    }
+
+    async function refreshLive() {
+      if (!state.currentRoute || state.staticMode) return;
+      const res = await fetch(`/api/dozor/live?routeId=${encodeURIComponent(state.currentRoute.id)}`);
+      const live = await res.json();
+      if (res.ok) updateVehiclesOnMap(live);
+      await refreshArrivals();
+    }
+
+    els.routeSelect.addEventListener('change', () => loadRoute(els.routeSelect.value));
+    els.stopSearch.addEventListener('input', () => renderStopsList(els.stopSearch.value));
+    els.refreshLiveBtn.addEventListener('click', refreshLive);
+    els.dayTypeToggle.addEventListener('click', (e) => {
+      const btn = e.target.closest('.view-btn');
+      if (!btn) return;
+      state.dayType = btn.dataset.daytype;
+      renderRozklad();
+    });
+
+    (async () => {
+      initMap();
+      await loadRoutesList();
+      await loadRoute('54');
+      if (state.staticMode) {
+        els.liveCountPill.textContent = 'GitHub Pages: статичний режим (без GPS)';
+      } else {
+        setInterval(refreshLive, 10000);
+      }
+    })();
+  </script>
+</body>
+</html>

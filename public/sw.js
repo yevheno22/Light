@@ -1,9 +1,10 @@
 'use strict';
 
-const CACHE_NAME = 'light-schedule-v6';
+const CACHE_NAME = 'light-schedule-v7';
 const APP_SHELL = [
   './',
   './index.html',
+  './transport.html',
   './styles.css',
   './app.js',
   './manifest.webmanifest',
@@ -35,6 +36,7 @@ self.addEventListener('fetch', (event) => {
 
   const isDataRequest =
     url.pathname.endsWith('/data/schedule.json') ||
+    url.pathname.endsWith('/data/transport-54.json') ||
     url.pathname.endsWith('/api/schedule');
 
   if (isDataRequest) {
@@ -44,11 +46,11 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('./data/schedule.json', copy));
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
           }
           return response;
         })
-        .catch(() => caches.match('./data/schedule.json'))
+        .catch(() => caches.match(request))
     );
     return;
   }
