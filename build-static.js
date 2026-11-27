@@ -3,9 +3,29 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseHoeHtml } = require('./parser');
+const { lookupQueuesByAddress } = require('./address-lookup');
 
 const SOURCE_URL = 'https://hoe.com.ua/page/pogodinni-vidkljuchennja';
 const OUT_FILE = path.join(__dirname, 'public', 'data', 'schedule.json');
+
+async function resolveDefaultQueues() {
+  const settlement = process.env.HOE_SETTLEMENT;
+  const street = process.env.HOE_STREET;
+  const house = process.env.HOE_HOUSE;
+
+  if (!settlement || !street || !house) {
+    return [];
+  }
+
+  try {
+    const queues = await lookupQueuesByAddress({ settlement, street, house });
+    console.log(`Resolved ${queues.length} default queue(s) from configured secrets.`);
+    return queues;
+  } catch (err) {
+    console.warn(`Address lookup skipped due to error: ${err.message}`);
+    return [];
+  }
+}
 
 async function main() {
   const controller = new AbortController();
@@ -31,8 +51,11 @@ async function main() {
     throw new Error('No schedules found on hoe.com.ua');
   }
 
+  const defaultQueues = await resolveDefaultQueues();
+
   const payload = {
     ...parsed,
+    defaultQueues,
     fetchedAt: new Date().toISOString(),
     cached: false,
     stale: false,

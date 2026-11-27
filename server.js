@@ -4,6 +4,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { parseHoeHtml } = require('./parser');
+const { lookupQueuesByAddress } = require('./address-lookup');
 
 const PORT = Number(process.env.PORT) || 3000;
 const SOURCE_URL = 'https://hoe.com.ua/page/pogodinni-vidkljuchennja';
@@ -137,6 +138,19 @@ function createServer() {
           error: `Помилка отримання даних з hoe.com.ua: ${err.message}`,
           sourceUrl: SOURCE_URL,
         });
+      }
+      return;
+    }
+
+    if (url.pathname === '/api/lookup') {
+      const settlement = url.searchParams.get('settlement');
+      const street = url.searchParams.get('street');
+      const house = url.searchParams.get('house');
+      try {
+        const queues = await lookupQueuesByAddress({ settlement, street, house });
+        sendJson(res, 200, { queues });
+      } catch (err) {
+        sendJson(res, 400, { error: err.message });
       }
       return;
     }

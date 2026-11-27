@@ -35,30 +35,20 @@
 
     <section class="card queue-selector-card">
       <div class="section-header">
-        <h2>Твоя підчерга</h2>
-        <span class="hint">Зберігається автоматично</span>
+        <h2>Твої підчерги</h2>
+        <span class="hint">Можна обрати кілька · зберігається локально</span>
       </div>
       <div class="queue-grid" id="queueGrid"></div>
     </section>
 
-    <section class="card status-card" id="statusCard">
-      <div class="status-main">
-        <div class="status-badge" id="statusBadge">—</div>
-        <h2 class="status-headline" id="statusHeadline">Визначаю статус...</h2>
-        <p class="status-subtext" id="statusSubtext"></p>
-      </div>
-      <div class="countdown-box">
-        <div class="countdown-label" id="countdownLabel">Залишилось</div>
-        <div class="countdown-timer" id="countdownTimer">--:--:--</div>
-        <div class="countdown-next" id="countdownNext"></div>
-      </div>
-    </section>
+    <section class="status-grid" id="statusGrid"></section>
 
     <section class="card schedule-card">
       <div class="schedule-top">
         <div class="day-tabs" id="dayTabs"></div>
-        <div class="day-summary" id="daySummary"></div>
+        <div class="active-queue-tabs" id="activeQueueTabs"></div>
       </div>
+      <div class="day-summary" id="daySummary"></div>
 
       <div class="timeline-wrapper">
         <div class="timeline-bar" id="timelineBar"></div>

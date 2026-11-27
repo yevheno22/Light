@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseHoeHtml, computeLightIntervals, SUBQUEUES } = require('./parser');
+const { parseQueuesFromHtml } = require('./address-lookup');
 const { createServer } = require('./server');
 
 test('computeLightIntervals handles empty and overlapping intervals', () => {
@@ -21,6 +22,14 @@ test('computeLightIntervals handles empty and overlapping intervals', () => {
     on.map((x) => `${x.start}-${x.end}`),
     ['00:00-06:00', '10:00-12:00', '15:00-24:00']
   );
+});
+
+test('parseQueuesFromHtml extracts multiple GPV subqueues', () => {
+  const sample = `
+    <p>У разі застосування графіка погодинних відключень (ГПВ) ваша адреса відноситься до підчерги: 1.1, 4.1</p>
+    <p>У разі застосування графіка аварійних відключень (ГАВ) ваша адреса відноситься до черги: 2</p>
+  `;
+  assert.deepEqual(parseQueuesFromHtml(sample), ['1.1', '4.1']);
 });
 
 test('parseHoeHtml parses real hoe.com.ua snapshot accurately', () => {

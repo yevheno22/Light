@@ -1,10 +1,30 @@
 'use strict';
 
-const STORAGE_KEY = 'hoe_selected_subqueue';
+const STORAGE_KEY = 'hoe_selected_subqueues_v2';
+const LEGACY_STORAGE_KEY = 'hoe_selected_subqueue';
+
+function loadSavedQueues() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+    const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacy) return [legacy];
+  } catch {
+    // Ignore storage parse errors
+  }
+  return null;
+}
+
+const initialSaved = loadSavedQueues();
 
 const state = {
   schedule: null,
-  selectedQueue: localStorage.getItem(STORAGE_KEY) || '1.1',
+  hasUserSelection: Boolean(initialSaved),
+  selectedQueues: initialSaved || ['1.1'],
+  focusedQueue: (initialSaved && initialSaved[0]) || '1.1',
   selectedDate: null,
 };
 
@@ -15,14 +35,9 @@ const els = {
   clockNow: document.getElementById('clockNow'),
   alertBanner: document.getElementById('alertBanner'),
   queueGrid: document.getElementById('queueGrid'),
-  statusCard: document.getElementById('statusCard'),
-  statusBadge: document.getElementById('statusBadge'),
-  statusHeadline: document.getElementById('statusHeadline'),
-  statusSubtext: document.getElementById('statusSubtext'),
-  countdownLabel: document.getElementById('countdownLabel'),
-  countdownTimer: document.getElementById('countdownTimer'),
-  countdownNext: document.getElementById('countdownNext'),
+  statusGrid: document.getElementById('statusGrid'),
   dayTabs: document.getElementById('dayTabs'),
+  activeQueueTabs: document.getElementById('activeQueueTabs'),
   daySummary: document.getElementById('daySummary'),
   timelineBar: document.getElementById('timelineBar'),
   timelineHours: document.getElementById('timelineHours'),
@@ -73,9 +88,34 @@ function showAlert(msg) {
   els.alertBanner.classList.remove('hidden');
 }
 
-function selectQueue(queueId) {
-  state.selectedQueue = queueId;
-  localStorage.setItem(STORAGE_KEY, queueId);
+function saveQueues() {
+  state.hasUserSelection = true;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.selectedQueues));
+}
+
+function toggleQueue(queueId) {
+  const idx = state.selectedQueues.indexOf(queueId);
+  if (idx !== -1) {
+    if (state.selectedQueues.length === 1) return;
+    state.selectedQueues.splice(idx, 1);
+    if (state.focusedQueue === queueId) {
+      state.focusedQueue = state.selectedQueues[0];
+    }
+  } else {
+    state.selectedQueues.push(queueId);
+    state.selectedQueues.sort();
+    state.focusedQueue = queueId;
+  }
+  saveQueues();
+  renderAll();
+}
+
+function focusQueue(queueId) {
+  if (!state.selectedQueues.includes(queueId)) {
+    state.selectedQueues = [queueId];
+    saveQueues();
+  }
+  state.focusedQueue = queueId;
   renderAll();
 }
 
@@ -90,17 +130,21 @@ function renderQueueButtons() {
     '4.1', '4.2', '5.1', '5.2', '6.1', '6.2',
   ];
 
-  if (!subqueues.includes(state.selectedQueue)) {
-    state.selectedQueue = subqueues[0];
+  state.selectedQueues = state.selectedQueues.filter((q) => subqueues.includes(q));
+  if (state.selectedQueues.length === 0) {
+    state.selectedQueues = [subqueues[0]];
+  }
+  if (!state.selectedQueues.includes(state.focusedQueue)) {
+    state.focusedQueue = state.selectedQueues[0];
   }
 
   els.queueGrid.innerHTML = '';
   for (const sq of subqueues) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `queue-btn${sq === state.selectedQueue ? ' active' : ''}`;
+    btn.className = `queue-btn${state.selectedQueues.includes(sq) ? ' active' : ''}`;
     btn.textContent = sq;
-    btn.addEventListener('click', () => selectQueue(sq));
+    btn.addEventListener('click', () => toggleQueue(sq));
     els.queueGrid.appendChild(btn);
   }
 }
@@ -140,10 +184,23 @@ function renderDayTabs() {
   }
 }
 
-/**
- * Builds a continuous timeline across all known days starting from today,
- * merging adjacent intervals of the same state across midnight (24:00 -> 00:00).
- */
+function renderActiveQueueTabs() {
+  els.activeQueueTabs.innerHTML = '';
+  if (state.selectedQueues.length <= 1) return;
+
+  for (const sq of state.selectedQueues) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `day-tab${sq === state.focusedQueue ? ' active' : ''}`;
+    btn.textContent = `Підчерга ${sq}`;
+    btn.addEventListener('click', () => {
+      state.focusedQueue = sq;
+      renderAll();
+    });
+    els.activeQueueTabs.appendChild(btn);
+  }
+}
+
 function buildContinuousSegments(queueId) {
   const days = state.schedule?.days || [];
   const segments = [];
@@ -183,6 +240,95 @@ function formatTimeFromMs(ms) {
   return `${hh}:${mm}`;
 }
 
+function buildStatusCardElement(queueId, nowMs) {
+  const segments = buildContinuousSegments(queueId);
+  const current = segments.find((seg) => nowMs >= seg.startMs && nowMs < seg.endMs);
+
+  const card = document.createElement('div');
+  card.className = 'card status-card';
+
+  const main = document.createElement('div');
+  main.className = 'status-main';
+
+  const badge = document.createElement('div');
+  badge.className = 'status-badge';
+
+  const headline = document.createElement('h2');
+  headline.className = 'status-headline';
+
+  const subtext = document.createElement('p');
+  subtext.className = 'status-subtext';
+
+  const countdownBox = document.createElement('div');
+  countdownBox.className = 'countdown-box';
+
+  const cLabel = document.createElement('div');
+  cLabel.className = 'countdown-label';
+
+  const cTimer = document.createElement('div');
+  cTimer.className = 'countdown-timer';
+
+  const cNext = document.createElement('div');
+  cNext.className = 'countdown-next';
+
+  if (!current) {
+    badge.textContent = `Підчерга ${queueId}`;
+    headline.textContent = 'Немає графіка на поточний час';
+    subtext.textContent = 'Оберіть доступний день нижче.';
+    cLabel.textContent = 'Статус';
+    cTimer.textContent = '--:--:--';
+  } else {
+    const currentIdx = segments.indexOf(current);
+    const nextSeg = segments[currentIdx + 1] || null;
+    const remainingSec = (current.endMs - nowMs) / 1000;
+    const endTimeStr = formatTimeFromMs(current.endMs);
+
+    if (current.isOn) {
+      card.classList.add('is-on');
+      badge.textContent = `Підчерга ${queueId} · Світло є`;
+      headline.textContent = 'Електроенергія є';
+      subtext.textContent = nextSeg
+        ? `Вимкнуть о ${endTimeStr}`
+        : `Світло буде щонайменше до ${endTimeStr}`;
+      cLabel.textContent = nextSeg ? 'До відключення' : 'До кінця графіка';
+    } else {
+      card.classList.add('is-off');
+      badge.textContent = `Підчерга ${queueId} · Відключення`;
+      headline.textContent = 'Світла немає';
+      subtext.textContent = nextSeg
+        ? `Увімкнуть о ${endTimeStr}`
+        : `Відключення до ${endTimeStr}`;
+      cLabel.textContent = 'До увімкнення';
+    }
+
+    cTimer.textContent = formatCountdown(remainingSec);
+
+    if (nextSeg) {
+      const nextDuration = Math.round((nextSeg.endMs - nextSeg.startMs) / 60000);
+      const nextStartStr = formatTimeFromMs(nextSeg.startMs);
+      const nextEndStr = formatTimeFromMs(nextSeg.endMs);
+      cNext.textContent = nextSeg.isOn
+        ? `Далі світло: ${nextStartStr}–${nextEndStr} (${formatDurationMinutes(nextDuration)})`
+        : `Далі без світла: ${nextStartStr}–${nextEndStr} (${formatDurationMinutes(nextDuration)})`;
+    } else {
+      cNext.textContent = 'Графік на наступну добу ще не опублікований';
+    }
+  }
+
+  main.appendChild(badge);
+  main.appendChild(headline);
+  main.appendChild(subtext);
+
+  countdownBox.appendChild(cLabel);
+  countdownBox.appendChild(cTimer);
+  countdownBox.appendChild(cNext);
+
+  card.appendChild(main);
+  card.appendChild(countdownBox);
+
+  return { card, isOn: current ? current.isOn : null };
+}
+
 function renderLiveStatus() {
   const now = new Date();
   const nowMs = now.getTime();
@@ -190,66 +336,27 @@ function renderLiveStatus() {
 
   if (!state.schedule?.days?.length) return;
 
-  const segments = buildContinuousSegments(state.selectedQueue);
-  const current = segments.find((seg) => nowMs >= seg.startMs && nowMs < seg.endMs);
+  els.statusGrid.innerHTML = '';
+  let anyOn = false;
+  let anyOff = false;
 
-  els.statusCard.classList.remove('is-on', 'is-off');
+  for (const sq of state.selectedQueues) {
+    const { card, isOn } = buildStatusCardElement(sq, nowMs);
+    if (isOn === true) anyOn = true;
+    if (isOn === false) anyOff = true;
+    els.statusGrid.appendChild(card);
+  }
+
   els.headerDot.classList.remove('is-on', 'is-off');
-
-  if (!current) {
-    els.statusBadge.textContent = `Підчерга ${state.selectedQueue}`;
-    els.statusHeadline.textContent = 'Немає графіка на поточний час';
-    els.statusSubtext.textContent = 'Оберіть доступний день нижче, щоб переглянути розклад.';
-    els.countdownLabel.textContent = 'Статус';
-    els.countdownTimer.textContent = '--:--:--';
-    els.countdownNext.textContent = '';
-    return;
-  }
-
-  const currentIdx = segments.indexOf(current);
-  const nextSeg = segments[currentIdx + 1] || null;
-  const remainingSec = (current.endMs - nowMs) / 1000;
-  const endTimeStr = formatTimeFromMs(current.endMs);
-
-  if (current.isOn) {
-    els.statusCard.classList.add('is-on');
-    els.headerDot.classList.add('is-on');
-    els.statusBadge.textContent = `Підчерга ${state.selectedQueue} · Світло є`;
-    els.statusHeadline.textContent = 'Зараз електроенергія є';
-    els.statusSubtext.textContent = nextSeg
-      ? `Вимкнуть о ${endTimeStr}`
-      : `За відомим графіком світло буде щонайменше до ${endTimeStr}`;
-    els.countdownLabel.textContent = nextSeg ? 'До відключення' : 'До кінця відомого графіка';
-  } else {
-    els.statusCard.classList.add('is-off');
-    els.headerDot.classList.add('is-off');
-    els.statusBadge.textContent = `Підчерга ${state.selectedQueue} · Відключення`;
-    els.statusHeadline.textContent = 'Зараз світла немає';
-    els.statusSubtext.textContent = nextSeg
-      ? `Увімкнуть о ${endTimeStr}`
-      : `За графіком відключення триває до ${endTimeStr}`;
-    els.countdownLabel.textContent = 'До увімкнення';
-  }
-
-  els.countdownTimer.textContent = formatCountdown(remainingSec);
-
-  if (nextSeg) {
-    const nextDuration = Math.round((nextSeg.endMs - nextSeg.startMs) / 60000);
-    const nextStartStr = formatTimeFromMs(nextSeg.startMs);
-    const nextEndStr = formatTimeFromMs(nextSeg.endMs);
-    els.countdownNext.textContent = nextSeg.isOn
-      ? `Далі світло буде ${nextStartStr}–${nextEndStr} (${formatDurationMinutes(nextDuration)})`
-      : `Далі відключення ${nextStartStr}–${nextEndStr} (${formatDurationMinutes(nextDuration)})`;
-  } else {
-    els.countdownNext.textContent = 'Графік на наступну добу ще не опублікований';
-  }
+  if (anyOn) els.headerDot.classList.add('is-on');
+  else if (anyOff) els.headerDot.classList.add('is-off');
 }
 
 function renderDaySchedule() {
   const day = state.schedule?.days?.find((d) => d.date === state.selectedDate);
   if (!day) return;
 
-  const q = day.queues[state.selectedQueue];
+  const q = day.queues[state.focusedQueue];
   if (!q) return;
 
   const totalOffMin = q.off.reduce((acc, iv) => acc + (iv.endMin - iv.startMin), 0);
@@ -257,9 +364,8 @@ function renderDaySchedule() {
 
   els.totalOnBadge.textContent = formatDurationMinutes(totalOnMin);
   els.totalOffBadge.textContent = formatDurationMinutes(totalOffMin);
-  els.daySummary.textContent = `Підчерга ${state.selectedQueue} · зі світлом ${formatDurationMinutes(totalOnMin)} / без світла ${formatDurationMinutes(totalOffMin)}`;
+  els.daySummary.textContent = `Підчерга ${state.focusedQueue} · зі світлом ${formatDurationMinutes(totalOnMin)} / без світла ${formatDurationMinutes(totalOffMin)}`;
 
-  // Timeline bar
   const segs = [
     ...q.on.map((iv) => ({ ...iv, isOn: true })),
     ...q.off.map((iv) => ({ ...iv, isOn: false })),
@@ -295,7 +401,6 @@ function renderDaySchedule() {
     els.timelineHours.appendChild(span);
   }
 
-  // Lists
   renderIntervalList(els.onList, q.on, day.date === todayIso, nowMinutes, 'Протягом доби світла не буде');
   renderIntervalList(els.offList, q.off, day.date === todayIso, nowMinutes, 'Відключень не заплановано');
 }
@@ -357,8 +462,8 @@ function renderMatrix() {
   const tbody = document.createElement('tbody');
   for (const sq of state.schedule.subqueues) {
     const tr = document.createElement('tr');
-    tr.className = `matrix-row${sq === state.selectedQueue ? ' selected' : ''}`;
-    tr.addEventListener('click', () => selectQueue(sq));
+    tr.className = `matrix-row${state.selectedQueues.includes(sq) ? ' selected' : ''}`;
+    tr.addEventListener('click', () => focusQueue(sq));
 
     const labelTd = document.createElement('td');
     labelTd.className = 'queue-label';
@@ -386,6 +491,7 @@ function renderAll() {
   if (!state.schedule) return;
   renderQueueButtons();
   renderDayTabs();
+  renderActiveQueueTabs();
   renderLiveStatus();
   renderDaySchedule();
   renderMatrix();
@@ -421,6 +527,11 @@ async function loadSchedule(forceRefresh = false) {
     const { data, mode } = await fetchSchedulePayload(forceRefresh);
 
     state.schedule = data;
+    if (!state.hasUserSelection && Array.isArray(data.defaultQueues) && data.defaultQueues.length > 0) {
+      state.selectedQueues = [...data.defaultQueues];
+      state.focusedQueue = data.defaultQueues[0];
+    }
+
     const fetchedTime = new Date(data.fetchedAt).toLocaleString('uk-UA');
     const sourceLabel = mode === 'static' ? 'GitHub Pages snapshot' : 'hoe.com.ua';
     els.syncStatus.textContent = `Оновлено (${sourceLabel}): ${fetchedTime}${data.cached ? ' (кеш)' : ''}`;

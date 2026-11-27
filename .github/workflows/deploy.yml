@@ -32,6 +32,10 @@ jobs:
           node-version: "22"
 
       - name: Fetch and parse schedule from hoe.com.ua
+        env:
+          HOE_SETTLEMENT: ${{ secrets.HOE_SETTLEMENT }}
+          HOE_STREET: ${{ secrets.HOE_STREET }}
+          HOE_HOUSE: ${{ secrets.HOE_HOUSE }}
         run: node build-static.js
 
       - name: Setup Pages
