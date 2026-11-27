@@ -7,6 +7,34 @@ const { lookupQueuesByAddress } = require('./address-lookup');
 
 const SOURCE_URL = 'https://hoe.com.ua/page/pogodinni-vidkljuchennja';
 const OUT_FILE = path.join(__dirname, 'public', 'data', 'schedule.json');
+const WIDGET_FILE = path.join(__dirname, 'public', 'data', 'widget.json');
+
+function formatOffRanges(day, queueId) {
+  const off = day?.queues?.[queueId]?.off || [];
+  if (!off.length) return 'без відключень';
+  return off.map((iv) => `${iv.start}-${iv.end}`).join(', ');
+}
+
+function buildWidgetPayload(parsed, defaultQueues, nowIso) {
+  const targetQueues = defaultQueues.length > 0 ? defaultQueues : ['1.1'];
+  const todayStr = nowIso.slice(0, 10);
+  const todayDay = parsed.days.find((d) => d.date === todayStr) || parsed.days[0];
+  const tomorrowDay = parsed.days.find((d) => d.date > (todayDay?.date || '')) || null;
+
+  const formatDaySummary = (day) => {
+    if (!day) return 'немає даних';
+    return targetQueues.map((q) => `${q}: ${formatOffRanges(day, q)}`).join(' | ');
+  };
+
+  return {
+    queues: targetQueues,
+    updatedAt: nowIso,
+    todayDate: todayDay ? todayDay.dateDisplay : '',
+    todaySummary: formatDaySummary(todayDay),
+    tomorrowDate: tomorrowDay ? tomorrowDay.dateDisplay : '',
+    tomorrowSummary: tomorrowDay ? formatDaySummary(tomorrowDay) : 'ще не опубліковано',
+  };
+}
 
 async function resolveDefaultQueues() {
   const settlement = process.env.HOE_SETTLEMENT;
@@ -53,18 +81,22 @@ async function main() {
 
   const defaultQueues = await resolveDefaultQueues();
 
+  const nowIso = new Date().toISOString();
   const payload = {
     ...parsed,
     defaultQueues,
-    fetchedAt: new Date().toISOString(),
+    fetchedAt: nowIso,
     cached: false,
     stale: false,
     error: null,
   };
 
+  const widgetPayload = buildWidgetPayload(parsed, defaultQueues, nowIso);
+
   fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true });
   fs.writeFileSync(OUT_FILE, JSON.stringify(payload, null, 2), 'utf8');
-  console.log(`Saved ${parsed.days.length} day(s) to ${OUT_FILE}`);
+  fs.writeFileSync(WIDGET_FILE, JSON.stringify(widgetPayload, null, 2), 'utf8');
+  console.log(`Saved ${parsed.days.length} day(s) to ${OUT_FILE} and ${WIDGET_FILE}`);
 }
 
 main().catch((err) => {
