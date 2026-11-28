@@ -37,9 +37,9 @@ jobs:
           HOE_SETTLEMENT: ${{ secrets.HOE_SETTLEMENT }}
           HOE_STREET: ${{ secrets.HOE_STREET }}
           HOE_HOUSE: ${{ secrets.HOE_HOUSE }}
-          HOE_ALT_SETTLEMENT: ${{ secrets.HOE_ALT_SETTLEMENT }}
-          HOE_ALT_STREET: ${{ secrets.HOE_ALT_STREET }}
-          HOE_ALT_HOUSE: ${{ secrets.HOE_ALT_HOUSE }}
+          HOE_KAM_SETTLEMENT: ${{ secrets.HOE_KAM_SETTLEMENT }}
+          HOE_KAM_STREET: ${{ secrets.HOE_KAM_STREET }}
+          HOE_KAM_HOUSE: ${{ secrets.HOE_KAM_HOUSE }}
         run: node build-static.js
 
       - name: Setup Pages

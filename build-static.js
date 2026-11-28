@@ -84,7 +84,7 @@ async function main() {
 
   const [defaultQueues, altQueues] = await Promise.all([
     resolveQueuesFromEnv('HOE', 'default'),
-    resolveQueuesFromEnv('HOE_ALT', 'alt'),
+    resolveQueuesFromEnv('HOE_KAM', 'secondary'),
   ]);
 
   const nowIso = new Date().toISOString();
