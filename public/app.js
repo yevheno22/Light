@@ -732,24 +732,7 @@ function renderDaySchedule() {
     ? `${titleLabel} · наступні 24 год`
     : `${titleLabel} · зі світлом ${formatDurationMinutes(totalOnMin)} / без світла ${formatDurationMinutes(totalOffMin)}`;
 
-  if (els.profileSwitch) {
-  els.profileSwitch.addEventListener('click', (e) => {
-    const btn = e.target.closest('.view-btn');
-    if (!btn) return;
-    e.preventDefault();
-    e.stopPropagation();
-    applyProfile(btn.dataset.profile);
-  });
-}
-
-if (els.togglePastBtn) {
-  els.togglePastBtn.addEventListener('click', () => {
-    state.showPast = !state.showPast;
-    renderDaySchedule();
-  });
-}
-
-if (els.viewToggle) {
+  if (els.viewToggle) {
     els.viewToggle.querySelectorAll('.view-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.view === state.viewMode);
     });
@@ -782,17 +765,7 @@ if (els.viewToggle) {
 
 function renderChronologyList(segs) {
   const pastCount = segs.filter((s) => s.isPast).length;
-  if (els.profileSwitch) {
-  els.profileSwitch.addEventListener('click', (e) => {
-    const btn = e.target.closest('.view-btn');
-    if (!btn) return;
-    e.preventDefault();
-    e.stopPropagation();
-    applyProfile(btn.dataset.profile);
-  });
-}
-
-if (els.togglePastBtn) {
+  if (els.togglePastBtn) {
     els.togglePastBtn.classList.toggle('hidden', pastCount === 0);
     els.togglePastBtn.textContent = state.showPast ? `Сховати минулі (${pastCount}) ▴` : `Минулі (${pastCount}) ▾`;
   }
