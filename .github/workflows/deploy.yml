@@ -4,7 +4,8 @@ on:
   push:
     branches: ["main"]
   schedule:
-    - cron: "*/20 * * * *"
+    # Run off the :00 peak minute to reduce GitHub Actions cron throttling
+    - cron: "23 * * * *"
   workflow_dispatch:
 
 permissions:
