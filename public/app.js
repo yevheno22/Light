@@ -25,6 +25,7 @@ const state = {
   hasUserSelection: Boolean(initialSaved),
   selectedQueues: initialSaved || ['1.1'],
   focusedQueue: (initialSaved && initialSaved[0]) || '1.1',
+  activeProfile: 'default',
   selectedDate: 'next24',
   viewMode: localStorage.getItem('hoe_view_mode') || 'clock',
   showPast: false,
@@ -37,6 +38,7 @@ const els = {
   clockNow: document.getElementById('clockNow'),
   alertBanner: document.getElementById('alertBanner'),
   selectedQueuesLabel: document.getElementById('selectedQueuesLabel'),
+  profileSwitch: document.getElementById('profileSwitch'),
   resetQueuesBtn: document.getElementById('resetQueuesBtn'),
   queueGrid: document.getElementById('queueGrid'),
   statusGrid: document.getElementById('statusGrid'),
@@ -95,22 +97,35 @@ function showAlert(msg) {
 
 function saveQueues() {
   state.hasUserSelection = true;
+  state.activeProfile = 'custom';
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state.selectedQueues));
+}
+
+function applyProfile(profileName) {
+  const defaults = state.schedule?.defaultQueues || [];
+  const alts = state.schedule?.altQueues || [];
+
+  if (profileName === 'alt' && alts.length > 0) {
+    state.activeProfile = 'alt';
+    state.selectedQueues = [...alts];
+    state.focusedQueue = alts[0];
+    renderAll();
+    return;
+  }
+
+  state.activeProfile = 'default';
+  if (defaults.length > 0) {
+    state.selectedQueues = [...defaults];
+    state.focusedQueue = defaults[0];
+  }
+  renderAll();
 }
 
 function resetToDefaultQueues() {
   localStorage.removeItem(STORAGE_KEY);
   localStorage.removeItem(LEGACY_STORAGE_KEY);
   state.hasUserSelection = false;
-  const defaults = state.schedule?.defaultQueues;
-  if (Array.isArray(defaults) && defaults.length > 0) {
-    state.selectedQueues = [...defaults];
-    state.focusedQueue = defaults[0];
-  } else {
-    state.selectedQueues = ['1.1'];
-    state.focusedQueue = '1.1';
-  }
-  renderAll();
+  applyProfile('default');
 }
 
 function toggleQueue(queueId) {
@@ -162,13 +177,23 @@ function renderQueueButtons() {
   }
 
   const defaults = state.schedule?.defaultQueues || [];
-  const isAuto = !state.hasUserSelection && defaults.length > 0;
+  const alts = state.schedule?.altQueues || [];
+  const isAuto = state.activeProfile === 'default' && !state.hasUserSelection && defaults.length > 0;
 
   if (els.selectedQueuesLabel) {
     els.selectedQueuesLabel.textContent = `Обрано: ${state.selectedQueues.join(', ')}${isAuto ? ' (за адресою)' : ''}`;
   }
+  if (els.profileSwitch) {
+    const showSwitch = alts.length > 0;
+    els.profileSwitch.classList.toggle('hidden', !showSwitch);
+    if (showSwitch) {
+      els.profileSwitch.querySelectorAll('.view-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.profile === state.activeProfile);
+      });
+    }
+  }
   if (els.resetQueuesBtn) {
-    els.resetQueuesBtn.classList.toggle('hidden', !(state.hasUserSelection && defaults.length > 0));
+    els.resetQueuesBtn.classList.toggle('hidden', !(state.hasUserSelection && defaults.length > 0 && state.activeProfile !== 'alt'));
   }
 
   els.queueGrid.innerHTML = '';
@@ -707,7 +732,17 @@ function renderDaySchedule() {
     ? `${titleLabel} · наступні 24 год`
     : `${titleLabel} · зі світлом ${formatDurationMinutes(totalOnMin)} / без світла ${formatDurationMinutes(totalOffMin)}`;
 
-  if (els.togglePastBtn) {
+  if (els.profileSwitch) {
+  els.profileSwitch.addEventListener('click', (e) => {
+    const btn = e.target.closest('.view-btn');
+    if (!btn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    applyProfile(btn.dataset.profile);
+  });
+}
+
+if (els.togglePastBtn) {
   els.togglePastBtn.addEventListener('click', () => {
     state.showPast = !state.showPast;
     renderDaySchedule();
@@ -747,7 +782,17 @@ if (els.viewToggle) {
 
 function renderChronologyList(segs) {
   const pastCount = segs.filter((s) => s.isPast).length;
-  if (els.togglePastBtn) {
+  if (els.profileSwitch) {
+  els.profileSwitch.addEventListener('click', (e) => {
+    const btn = e.target.closest('.view-btn');
+    if (!btn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    applyProfile(btn.dataset.profile);
+  });
+}
+
+if (els.togglePastBtn) {
     els.togglePastBtn.classList.toggle('hidden', pastCount === 0);
     els.togglePastBtn.textContent = state.showPast ? `Сховати минулі (${pastCount}) ▴` : `Минулі (${pastCount}) ▾`;
   }
@@ -923,6 +968,16 @@ if (els.resetQueuesBtn) {
     e.preventDefault();
     e.stopPropagation();
     resetToDefaultQueues();
+  });
+}
+
+if (els.profileSwitch) {
+  els.profileSwitch.addEventListener('click', (e) => {
+    const btn = e.target.closest('.view-btn');
+    if (!btn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    applyProfile(btn.dataset.profile);
   });
 }
 

@@ -53,6 +53,7 @@ async function fetchText(url, options = {}) {
 function normalizeStr(str) {
   return String(str || '')
     .toLowerCase()
+    .replace(/['`ʼ’]/g, "'")
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -66,16 +67,28 @@ function stripAddressDecorations(str) {
 }
 
 async function queryWithFallback(buildUrl, rawQuery) {
-  const first = await fetchJson(buildUrl(rawQuery));
-  if (Array.isArray(first) && first.length > 0) return first;
-
+  const candidates = [rawQuery];
   const cleaned = stripAddressDecorations(rawQuery);
   if (cleaned && normalizeStr(cleaned) !== normalizeStr(rawQuery)) {
-    const second = await fetchJson(buildUrl(cleaned));
-    if (Array.isArray(second) && second.length > 0) return second;
+    candidates.push(cleaned);
   }
 
-  return first;
+  // hoe.com.ua stores Ukrainian street names with typographic apostrophe (U+2019)
+  const expanded = [];
+  for (const c of candidates) {
+    expanded.push(c);
+    if (c.includes("'")) expanded.push(c.replace(/'/g, '’'));
+    if (c.includes('’')) expanded.push(c.replace(/’/g, "'"));
+  }
+
+  let lastResult = [];
+  for (const term of expanded) {
+    const res = await fetchJson(buildUrl(term));
+    if (Array.isArray(res) && res.length > 0) return res;
+    lastResult = res;
+  }
+
+  return lastResult;
 }
 
 function pickBestMatch(items, query) {

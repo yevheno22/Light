@@ -39,10 +39,10 @@ function buildWidgetPayload(parsed, defaultQueues, nowIso) {
   };
 }
 
-async function resolveDefaultQueues() {
-  const settlement = process.env.HOE_SETTLEMENT;
-  const street = process.env.HOE_STREET;
-  const house = process.env.HOE_HOUSE;
+async function resolveQueuesFromEnv(prefix, label) {
+  const settlement = process.env[`${prefix}_SETTLEMENT`];
+  const street = process.env[`${prefix}_STREET`];
+  const house = process.env[`${prefix}_HOUSE`];
 
   if (!settlement || !street || !house) {
     return [];
@@ -50,10 +50,10 @@ async function resolveDefaultQueues() {
 
   try {
     const queues = await lookupQueuesByAddress({ settlement, street, house });
-    console.log(`Resolved ${queues.length} default queue(s) from configured secrets.`);
+    console.log(`Resolved ${queues.length} ${label} queue(s) from configured secrets.`);
     return queues;
   } catch (err) {
-    console.warn(`Address lookup skipped due to error: ${err.message}`);
+    console.warn(`${label} address lookup skipped due to error: ${err.message}`);
     return [];
   }
 }
@@ -82,12 +82,16 @@ async function main() {
     throw new Error('No schedules found on hoe.com.ua');
   }
 
-  const defaultQueues = await resolveDefaultQueues();
+  const [defaultQueues, altQueues] = await Promise.all([
+    resolveQueuesFromEnv('HOE', 'default'),
+    resolveQueuesFromEnv('HOE_ALT', 'alt'),
+  ]);
 
   const nowIso = new Date().toISOString();
   const payload = {
     ...parsed,
     defaultQueues,
+    altQueues,
     fetchedAt: nowIso,
     cached: false,
     stale: false,
