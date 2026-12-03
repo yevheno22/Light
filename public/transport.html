@@ -415,6 +415,7 @@
       staticMode: false,
       staticSnapshot: null,
       currentRoute: null,
+      routeTrack: null,
       rozkladData: null,
       dayType: isWeekendNow ? 'weekends' : 'workdays',
       stops: [],
@@ -529,32 +530,106 @@
       return d > 180 ? 360 - d : d;
     }
 
-    function getNearestVehicleForStop(stop) {
-      if (!stop || state.staticMode || !state.lastVehicles.length) return null;
-
-      let bestApproaching = null;
-      let bestApproachingDist = Infinity;
-      let bestAny = null;
-      let bestAnyDist = Infinity;
-
-      for (const v of state.lastVehicles) {
-        if (!v.lat || !v.lng) continue;
-        const d = haversineMeters(stop.lat, stop.lng, v.lat, v.lng);
-        const hasAzimuth = typeof v.azimuth === 'number';
-        const diff = hasAzimuth ? angleDiffDeg(v.azimuth, bearingDeg(v.lat, v.lng, stop.lat, stop.lng)) : null;
-        const isApproaching = diff === null ? null : diff <= 95;
-
-        if (isApproaching !== false && d < bestApproachingDist) {
-          bestApproachingDist = d;
-          bestApproaching = { vehicle: v, distMeters: d, isApproaching };
+    function buildRouteTrack(route) {
+      const pts = [];
+      for (const line of (route.lines || [])) {
+        for (const p of line) {
+          if (Array.isArray(p) && p.length >= 2) {
+            const last = pts[pts.length - 1];
+            if (!last || last.lat !== p[0] || last.lng !== p[1]) {
+              pts.push({ lat: p[0], lng: p[1], cumDist: 0, segBearing: 0 });
+            }
+          }
         }
-        if (d < bestAnyDist) {
-          bestAnyDist = d;
-          bestAny = { vehicle: v, distMeters: d, isApproaching };
+      }
+      if (pts.length < 2) return null;
+
+      let totalDist = 0;
+      for (let i = 0; i < pts.length; i++) {
+        pts[i].cumDist = totalDist;
+        const next = pts[(i + 1) % pts.length];
+        pts[i].segBearing = bearingDeg(pts[i].lat, pts[i].lng, next.lat, next.lng);
+        if (i < pts.length - 1) {
+          totalDist += haversineMeters(pts[i].lat, pts[i].lng, next.lat, next.lng);
+        }
+      }
+      const closeDist = haversineMeters(pts[pts.length - 1].lat, pts[pts.length - 1].lng, pts[0].lat, pts[0].lng);
+      totalDist += closeDist;
+
+      return { pts, totalDist };
+    }
+
+    function snapPointToTrack(lat, lng, azimuth, track) {
+      if (!track || !track.pts.length) return null;
+      let bestIdx = 0;
+      let bestScore = Infinity;
+
+      for (let i = 0; i < track.pts.length; i++) {
+        const pt = track.pts[i];
+        const dist = haversineMeters(lat, lng, pt.lat, pt.lng);
+        let penalty = 0;
+        if (typeof azimuth === 'number') {
+          const ang = angleDiffDeg(azimuth, pt.segBearing);
+          // Penalize opposite direction lanes on two-way streets
+          if (ang > 90) penalty = 500 + (ang - 90) * 5;
+          else penalty = ang * 1.5;
+        }
+        const score = dist + penalty;
+        if (score < bestScore) {
+          bestScore = score;
+          bestIdx = i;
         }
       }
 
-      return bestApproaching || bestAny;
+      return {
+        idx: bestIdx,
+        cumDist: track.pts[bestIdx].cumDist,
+        snapDist: haversineMeters(lat, lng, track.pts[bestIdx].lat, track.pts[bestIdx].lng),
+        angleDiff: typeof azimuth === 'number' ? angleDiffDeg(azimuth, track.pts[bestIdx].segBearing) : null,
+      };
+    }
+
+    function getNearestVehicleForStop(stop) {
+      if (!stop || state.staticMode || !state.lastVehicles.length) return null;
+
+      const track = state.routeTrack;
+      if (track && typeof stop.trackCumDist === 'number') {
+        let best = null;
+        for (const v of state.lastVehicles) {
+          if (!v.lat || !v.lng) continue;
+          const snap = snapPointToTrack(v.lat, v.lng, v.azimuth, track);
+          if (!snap) continue;
+
+          // Distance along the route polyline ahead of the vehicle to the stop
+          const routeDistAhead =
+            stop.trackCumDist >= snap.cumDist
+              ? stop.trackCumDist - snap.cumDist
+              : track.totalDist - snap.cumDist + stop.trackCumDist;
+
+          // If vehicle just passed the stop (within last ~600m behind it), treat it as passed/away
+          const distBehind = track.totalDist - routeDistAhead;
+          const justPassed = distBehind > 0 && distBehind < 600 && routeDistAhead > track.totalDist * 0.65;
+          const isApproaching = justPassed ? false : true;
+
+          if (!best || (best.isApproaching === false && isApproaching) || (isApproaching === best.isApproaching && routeDistAhead < best.distMeters)) {
+            best = { vehicle: v, distMeters: justPassed ? distBehind : routeDistAhead, isApproaching };
+          }
+        }
+        if (best) return best;
+      }
+
+      // Fallback to straight-line if track unavailable
+      let bestAny = null;
+      let bestDist = Infinity;
+      for (const v of state.lastVehicles) {
+        if (!v.lat || !v.lng) continue;
+        const d = haversineMeters(stop.lat, stop.lng, v.lat, v.lng);
+        if (d < bestDist) {
+          bestDist = d;
+          bestAny = { vehicle: v, distMeters: d, isApproaching: null };
+        }
+      }
+      return bestAny;
     }
 
     function haversineMeters(lat1, lng1, lat2, lng2) {
@@ -875,7 +950,14 @@
         live = data.live;
       }
       state.currentRoute = route;
-      state.stops = route.stops.map((s, idx) => ({ ...s, idx }));
+      state.routeTrack = buildRouteTrack(route);
+      state.stops = route.stops.map((s, idx) => {
+        const prev = route.stops[(idx - 1 + route.stops.length) % route.stops.length];
+        const next = route.stops[(idx + 1) % route.stops.length];
+        const stopAzimuth = prev && next ? bearingDeg(prev.lat, prev.lng, next.lat, next.lng) : null;
+        const snapped = state.routeTrack ? snapPointToTrack(s.lat, s.lng, stopAzimuth, state.routeTrack) : null;
+        return { ...s, idx, trackCumDist: snapped ? snapped.cumDist : null };
+      });
       els.routeHeading.textContent = route.name || `Маршрут ${route.shortName}`;
       els.routeMeta.textContent = route.price ? `Проїзд: ${route.price} грн` : '';
 
