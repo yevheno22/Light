@@ -869,7 +869,7 @@
           fillColor: '#f59e0b',
           fillOpacity: 0.95,
         });
-        marker.bindPopup(`<b>${stop.name}</b>`);
+        marker.bindPopup(`<b>${stop.name}</b><br/><small>Завантаження прогнозу...</small>`);
         marker.on('click', () => selectStop(stop, false));
         marker.addTo(state.stopsLayer);
         state.stopMarkers.set(stop.id, marker);

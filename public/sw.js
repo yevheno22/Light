@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'light-schedule-v15';
+const CACHE_NAME = 'light-schedule-v16';
 const APP_SHELL = [
   './',
   './index.html',
