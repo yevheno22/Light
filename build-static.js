@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseHoeHtml } = require('./parser');
-const { lookupQueuesByAddress } = require('./address-lookup');
+const { lookupAddressInfo } = require('./address-lookup');
 const dozor = require('./dozor');
 const rozklad = require('./rozklad');
 
@@ -39,22 +39,22 @@ function buildWidgetPayload(parsed, defaultQueues, nowIso) {
   };
 }
 
-async function resolveQueuesFromEnv(prefix, label) {
+async function resolveAddressFromEnv(prefix, label) {
   const settlement = process.env[`${prefix}_SETTLEMENT`];
   const street = process.env[`${prefix}_STREET`];
   const house = process.env[`${prefix}_HOUSE`];
 
   if (!settlement || !street || !house) {
-    return [];
+    return { queues: [], events: [] };
   }
 
   try {
-    const queues = await lookupQueuesByAddress({ settlement, street, house });
-    console.log(`Resolved ${queues.length} ${label} queue(s) from configured secrets.`);
-    return queues;
+    const info = await lookupAddressInfo({ settlement, street, house });
+    console.log(`Resolved ${info.queues.length} ${label} queue(s) and ${info.events.length} event(s) from configured secrets.`);
+    return info;
   } catch (err) {
     console.warn(`${label} address lookup skipped due to error: ${err.message}`);
-    return [];
+    return { queues: [], events: [] };
   }
 }
 
@@ -82,16 +82,20 @@ async function main() {
     throw new Error('No schedules found on hoe.com.ua');
   }
 
-  const [defaultQueues, altQueues] = await Promise.all([
-    resolveQueuesFromEnv('HOE', 'default'),
-    resolveQueuesFromEnv('HOE_KAM', 'secondary'),
+  const [defaultInfo, altInfo] = await Promise.all([
+    resolveAddressFromEnv('HOE', 'default'),
+    resolveAddressFromEnv('HOE_KAM', 'secondary'),
   ]);
+  const defaultQueues = defaultInfo.queues;
+  const altQueues = altInfo.queues;
 
   const nowIso = new Date().toISOString();
   const payload = {
     ...parsed,
     defaultQueues,
     altQueues,
+    defaultEvents: defaultInfo.events,
+    altEvents: altInfo.events,
     fetchedAt: nowIso,
     cached: false,
     stale: false,

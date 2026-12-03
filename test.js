@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseHoeHtml, computeLightIntervals, SUBQUEUES } = require('./parser');
-const { parseQueuesFromHtml, stripAddressDecorations } = require('./address-lookup');
+const { parseQueuesFromHtml, parseEventsFromHtml, stripAddressDecorations } = require('./address-lookup');
 const { createServer } = require('./server');
 
 test('computeLightIntervals handles empty and overlapping intervals', () => {
@@ -30,6 +30,44 @@ test('parseQueuesFromHtml extracts multiple GPV subqueues', () => {
     <p>У разі застосування графіка аварійних відключень (ГАВ) ваша адреса відноситься до черги: 2</p>
   `;
   assert.deepEqual(parseQueuesFromHtml(sample), ['1.1', '4.1']);
+});
+
+test('parseEventsFromHtml parses emergency and planned shutdown rows', () => {
+  const html = `
+    <table class="table-post-list table-shutdowns">
+      <tbody>
+        <tr>
+          <td>Аварійні</td>
+          <td>Аварійне</td>
+          <td class="text-center">1.1</td>
+          <td class="text-center">-</td>
+          <td class="text-right">03.12.2026 17:31</td>
+          <td class="text-right">03.12.2026 23:31</td>
+        </tr>
+        <tr>
+          <td>Планові</td>
+          <td>Планове</td>
+          <td class="text-center">5.2</td>
+          <td class="text-center">-</td>
+          <td class="text-right">04.12.2026 09:00</td>
+          <td class="text-right">04.12.2026 17:00</td>
+        </tr>
+      </tbody>
+    </table>
+  `;
+  const events = parseEventsFromHtml(html);
+  assert.equal(events.length, 2);
+  assert.deepEqual(events[0], {
+    workType: 'Аварійні',
+    outageType: 'Аварійне',
+    queueGpv: '1.1',
+    queueGav: '',
+    startDisplay: '03.12.2026 17:31',
+    endDisplay: '03.12.2026 23:31',
+    isEmergency: true,
+  });
+  assert.equal(events[1].isEmergency, false);
+  assert.equal(events[1].queueGpv, '5.2');
 });
 
 test('stripAddressDecorations strips prefixes and parentheticals', () => {

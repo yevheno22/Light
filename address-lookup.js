@@ -110,7 +110,36 @@ function parseQueuesFromHtml(html) {
   return Array.from(new Set(matches));
 }
 
-async function lookupQueuesByAddress({ settlement, street, house }) {
+function parseEventsFromHtml(html) {
+  if (!html) return [];
+  const tbodyMatch = html.match(/<tbody[^>]*>([\s\S]*?)<\/tbody>/i);
+  const body = tbodyMatch ? tbodyMatch[1] : html;
+  const rows = [...body.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)];
+  const events = [];
+
+  for (const row of rows) {
+    const cells = [...row[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((c) =>
+      c[1].replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim()
+    );
+    if (cells.length < 6) continue;
+    const [workType, outageType, queueGpv, queueGav, startDisplay, endDisplay] = cells;
+    if (!/\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2}/.test(startDisplay)) continue;
+    const isEmergency = /авар/i.test(`${workType} ${outageType}`);
+    events.push({
+      workType,
+      outageType,
+      queueGpv: queueGpv === '-' ? '' : queueGpv,
+      queueGav: queueGav === '-' ? '' : queueGav,
+      startDisplay,
+      endDisplay,
+      isEmergency,
+    });
+  }
+
+  return events;
+}
+
+async function lookupAddressInfo({ settlement, street, house }) {
   if (!settlement || !street || !house) {
     throw new Error('Потрібні параметри: settlement, street, house');
   }
@@ -143,27 +172,44 @@ async function lookupQueuesByAddress({ settlement, street, house }) {
   const body = new URLSearchParams({
     streetId: String(matchedStreet.id),
     house: String(matchedHouse),
-  });
+  }).toString();
 
-  const html = await fetchText(`${BASE_URL}/shutdown-queues`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-      'X-Requested-With': 'XMLHttpRequest',
-    },
-    body: body.toString(),
-  });
+  const postHeaders = {
+    'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+    'X-Requested-With': 'XMLHttpRequest',
+  };
 
-  const queues = parseQueuesFromHtml(html);
+  const [queuesHtml, eventsHtml] = await Promise.all([
+    fetchText(`${BASE_URL}/shutdown-queues`, {
+      method: 'POST',
+      headers: postHeaders,
+      body,
+    }),
+    fetchText(`${BASE_URL}/shutdown-events`, {
+      method: 'POST',
+      headers: { ...postHeaders, Referer: `${BASE_URL}/shutdown/new` },
+      body,
+    }).catch(() => ''),
+  ]);
+
+  const queues = parseQueuesFromHtml(queuesHtml);
   if (queues.length === 0) {
     throw new Error('Не вдалося визначити підчергу ГПВ для вказаної адреси');
   }
 
+  const events = parseEventsFromHtml(eventsHtml);
+  return { queues, events };
+}
+
+async function lookupQueuesByAddress(params) {
+  const { queues } = await lookupAddressInfo(params);
   return queues;
 }
 
 module.exports = {
   lookupQueuesByAddress,
+  lookupAddressInfo,
   parseQueuesFromHtml,
+  parseEventsFromHtml,
   stripAddressDecorations,
 };

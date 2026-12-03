@@ -237,40 +237,82 @@ async function queryWithFallback(buildUrl, rawQuery) {
   return last;
 }
 
-async function lookupQueues(settlement, street, house) {
-  if (!settlement || !street || !house) return [];
+function parseEventsFromHtml(html) {
+  if (!html) return [];
+  const tbodyMatch = html.match(/<tbody[^>]*>([\s\S]*?)<\/tbody>/i);
+  const body = tbodyMatch ? tbodyMatch[1] : html;
+  const rows = [...body.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)];
+  const events = [];
+
+  for (const row of rows) {
+    const cells = [...row[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((c) =>
+      c[1].replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim()
+    );
+    if (cells.length < 6) continue;
+    const [workType, outageType, queueGpv, queueGav, startDisplay, endDisplay] = cells;
+    if (!/\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2}/.test(startDisplay)) continue;
+    const isEmergency = /авар/i.test(`${workType} ${outageType}`);
+    events.push({
+      workType,
+      outageType,
+      queueGpv: queueGpv === '-' ? '' : queueGpv,
+      queueGav: queueGav === '-' ? '' : queueGav,
+      startDisplay,
+      endDisplay,
+      isEmergency,
+    });
+  }
+
+  return events;
+}
+
+async function lookupAddressInfo(settlement, street, house) {
+  if (!settlement || !street || !house) return { queues: [], events: [] };
   try {
     const settlements = await queryWithFallback(
       (q) => `${HOE_BASE_URL}/settlements?term=${encodeURIComponent(q)}`,
       settlement
     );
     const sMatch = pickBestMatch(settlements, settlement);
-    if (!sMatch) return [];
+    if (!sMatch) return { queues: [], events: [] };
 
     const streets = await queryWithFallback(
       (q) => `${HOE_BASE_URL}/streets/${encodeURIComponent(sMatch.id)}?term=${encodeURIComponent(q)}`,
       street
     );
     const stMatch = pickBestMatch(streets, street);
-    if (!stMatch) return [];
+    if (!stMatch) return { queues: [], events: [] };
 
-    const body = new URLSearchParams({ streetId: String(stMatch.id), house: String(house) });
-    const res = await fetch(`${HOE_BASE_URL}/shutdown-queues`, {
-      method: 'POST',
-      headers: {
-        'User-Agent': 'Mozilla/5.0',
-        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        'X-Requested-With': 'XMLHttpRequest',
-        Referer: `${HOE_BASE_URL}/shutdown/queue`,
-      },
-      body: body.toString(),
-    });
-    const html = await res.text();
+    const body = new URLSearchParams({ streetId: String(stMatch.id), house: String(house) }).toString();
+    const postHeaders = {
+      'User-Agent': 'Mozilla/5.0',
+      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      'X-Requested-With': 'XMLHttpRequest',
+    };
+
+    const [queuesRes, eventsRes] = await Promise.all([
+      fetch(`${HOE_BASE_URL}/shutdown-queues`, {
+        method: 'POST',
+        headers: { ...postHeaders, Referer: `${HOE_BASE_URL}/shutdown/queue` },
+        body,
+      }),
+      fetch(`${HOE_BASE_URL}/shutdown-events`, {
+        method: 'POST',
+        headers: { ...postHeaders, Referer: `${HOE_BASE_URL}/shutdown/new` },
+        body,
+      }).catch(() => null),
+    ]);
+
+    const html = await queuesRes.text();
     const clean = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
     const gpv = clean.match(/ГПВ[^:]*:\s*([0-9.,\s]+)/i);
-    return Array.from(new Set((gpv ? gpv[1] : clean).match(/\b\d+\.\d+\b/g) || []));
+    const queues = Array.from(new Set((gpv ? gpv[1] : clean).match(/\b\d+\.\d+\b/g) || []));
+
+    const eventsHtml = eventsRes && eventsRes.ok ? await eventsRes.text() : '';
+    const events = parseEventsFromHtml(eventsHtml);
+    return { queues, events };
   } catch {
-    return [];
+    return { queues: [], events: [] };
   }
 }
 
@@ -344,15 +386,17 @@ export default {
         const html = await res.text();
         const parsed = parseHoeHtml(html);
 
-        const [defaultQueues, altQueues] = await Promise.all([
-          lookupQueues(env.HOE_SETTLEMENT, env.HOE_STREET, env.HOE_HOUSE),
-          lookupQueues(env.HOE_KAM_SETTLEMENT, env.HOE_KAM_STREET, env.HOE_KAM_HOUSE),
+        const [defaultInfo, altInfo] = await Promise.all([
+          lookupAddressInfo(env.HOE_SETTLEMENT, env.HOE_STREET, env.HOE_HOUSE),
+          lookupAddressInfo(env.HOE_KAM_SETTLEMENT, env.HOE_KAM_STREET, env.HOE_KAM_HOUSE),
         ]);
 
         return jsonResponse({
           ...parsed,
-          defaultQueues,
-          altQueues,
+          defaultQueues: defaultInfo.queues,
+          altQueues: altInfo.queues,
+          defaultEvents: defaultInfo.events,
+          altEvents: altInfo.events,
           fetchedAt: new Date().toISOString(),
           cached: false,
           stale: false,

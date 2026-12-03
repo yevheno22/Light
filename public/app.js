@@ -42,6 +42,7 @@ const els = {
   profileSwitch: document.getElementById('profileSwitch'),
   resetQueuesBtn: document.getElementById('resetQueuesBtn'),
   queueGrid: document.getElementById('queueGrid'),
+  eventsPanel: document.getElementById('eventsPanel'),
   statusGrid: document.getElementById('statusGrid'),
   dayTabs: document.getElementById('dayTabs'),
   activeQueueTabs: document.getElementById('activeQueueTabs'),
@@ -436,12 +437,104 @@ function updateDocumentTitle(statuses, nowMs) {
   }
 }
 
+function parseUaDateTimeMs(str) {
+  const m = String(str || '').match(/^(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2})$/);
+  if (!m) return null;
+  return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), Number(m[4]), Number(m[5]), 0, 0).getTime();
+}
+
+function getActiveProfileEvents() {
+  if (!state.schedule) return [];
+  if (state.activeProfile === 'alt') return state.schedule.altEvents || [];
+  if (state.activeProfile === 'default') return state.schedule.defaultEvents || [];
+  const all = [...(state.schedule.defaultEvents || []), ...(state.schedule.altEvents || [])];
+  const seen = new Set();
+  return all.filter((ev) => {
+    if (ev.queueGpv && !state.selectedQueues.includes(ev.queueGpv)) return false;
+    const key = `${ev.workType}|${ev.queueGpv}|${ev.startDisplay}|${ev.endDisplay}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function renderOutageEvents(nowMs) {
+  if (!els.eventsPanel) return { hasActiveEmergency: false };
+  const rawEvents = getActiveProfileEvents()
+    .map((ev) => ({
+      ...ev,
+      startMs: parseUaDateTimeMs(ev.startDisplay),
+      endMs: parseUaDateTimeMs(ev.endDisplay),
+    }))
+    .filter((ev) => ev.startMs && ev.endMs && ev.endMs > nowMs)
+    .sort((a, b) => a.startMs - b.startMs);
+
+  if (rawEvents.length === 0) {
+    els.eventsPanel.classList.add('hidden');
+    els.eventsPanel.innerHTML = '';
+    return { hasActiveEmergency: false };
+  }
+
+  els.eventsPanel.classList.remove('hidden');
+  els.eventsPanel.innerHTML = '';
+  let hasActiveEmergency = false;
+
+  for (const ev of rawEvents) {
+    const isActive = nowMs >= ev.startMs && nowMs < ev.endMs;
+    const isActiveEmergency = isActive && ev.isEmergency;
+    if (isActiveEmergency) hasActiveEmergency = true;
+
+    const card = document.createElement('div');
+    card.className = `event-card ${isActiveEmergency ? 'is-active-emergency' : 'is-planned'}`;
+
+    const info = document.createElement('div');
+    info.className = 'event-info';
+
+    const title = document.createElement('div');
+    title.className = 'event-title';
+    const queueLabel = ev.queueGpv ? ` (підчерга ${ev.queueGpv})` : '';
+    const icon = isActiveEmergency ? '⚠️' : '🔧';
+    const typeLabel = ev.isEmergency ? 'Аварійне відключення' : `${ev.workType || 'Планові роботи'}`;
+    title.textContent = `${icon} ${typeLabel}${queueLabel}${isActive && !ev.isEmergency ? ' · триває зараз' : ''}`;
+
+    const range = document.createElement('div');
+    range.className = 'event-time-range';
+    range.textContent = `${ev.startDisplay} – ${ev.endDisplay}`;
+
+    info.appendChild(title);
+    info.appendChild(range);
+    card.appendChild(info);
+
+    if (isActive) {
+      const cd = document.createElement('div');
+      cd.className = 'event-countdown';
+
+      const cdLabel = document.createElement('span');
+      cdLabel.className = 'event-countdown-label';
+      cdLabel.textContent = 'Орієнтовно до відновлення';
+
+      const cdVal = document.createElement('span');
+      cdVal.textContent = formatCountdown((ev.endMs - nowMs) / 1000);
+
+      cd.appendChild(cdLabel);
+      cd.appendChild(cdVal);
+      card.appendChild(cd);
+    }
+
+    els.eventsPanel.appendChild(card);
+  }
+
+  return { hasActiveEmergency };
+}
+
 function renderLiveStatus() {
   const now = new Date();
   const nowMs = now.getTime();
   els.clockNow.textContent = `Зараз: ${now.toLocaleTimeString('uk-UA')}`;
 
   if (!state.schedule?.days?.length) return;
+
+  const { hasActiveEmergency } = renderOutageEvents(nowMs);
 
   els.statusGrid.innerHTML = '';
   let anyOn = false;
@@ -459,7 +552,8 @@ function renderLiveStatus() {
   updateDocumentTitle(statuses, nowMs);
 
   els.headerDot.classList.remove('is-on', 'is-off');
-  if (anyOn) els.headerDot.classList.add('is-on');
+  if (hasActiveEmergency) els.headerDot.classList.add('is-off');
+  else if (anyOn) els.headerDot.classList.add('is-on');
   else if (anyOff) els.headerDot.classList.add('is-off');
 }
 
