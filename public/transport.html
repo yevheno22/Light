@@ -3,7 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b0f17" id="themeColorMeta" />
   <title>Транспорт Хмельницького · Маршрутка 54</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('light_app_theme');
+        if (!t) t = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        document.documentElement.dataset.theme = t;
+        var fs = localStorage.getItem('light_app_font_scale');
+        if (fs === 'large') document.documentElement.dataset.fontScale = 'large';
+        var m = document.getElementById('themeColorMeta');
+        if (m) m.content = t === 'light' ? '#f8fafc' : '#0b0f17';
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
@@ -13,18 +27,31 @@
       gap: 14px;
     }
 
+    .map-card {
+      padding: 0;
+      overflow: hidden;
+    }
+
+    .map-toolbar {
+      display: none;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+
     #map {
       width: 100%;
-      height: 500px;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-      background: #0f172a;
+      height: 480px;
+      border-radius: var(--radius);
+      background: var(--surface-2);
       z-index: 1;
     }
 
     .route-controls {
       display: flex;
-      gap: 10px;
+      gap: 12px;
       flex-wrap: wrap;
       align-items: center;
     }
@@ -36,13 +63,14 @@
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 12px 14px;
-      min-height: 46px;
-      font-size: 1rem;
+      min-height: 48px;
+      font-size: var(--text-body);
+      transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out);
     }
 
     .route-select {
-      flex: 1;
-      min-width: 220px;
+      flex: 1 1 240px;
+      min-width: 0;
     }
 
     .stop-search {
@@ -60,16 +88,18 @@
     }
 
     .stop-item {
-      padding: 11px 12px;
+      padding: 12px 14px;
+      min-height: 54px;
       border-radius: 10px;
-      background: var(--surface-2);
+      background: var(--row-tint);
       border: 1px solid var(--border);
-      font-size: 1.02rem;
+      font-size: var(--text-body);
       cursor: pointer;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
+      transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out);
     }
 
     .stop-item:hover {
@@ -78,18 +108,24 @@
 
     .stop-item.active {
       border-color: var(--accent);
-      background: rgba(59, 130, 246, 0.16);
+      background: var(--current-row-bg);
     }
 
     .stop-name-wrap {
       display: flex;
       flex-direction: column;
-      gap: 3px;
+      gap: 2px;
       min-width: 0;
     }
 
+    .stop-name {
+      font-size: var(--text-body);
+      font-weight: 600;
+      color: var(--text);
+    }
+
     .stop-dir {
-      font-size: 0.88rem;
+      font-size: var(--text-sm);
       color: var(--text-muted);
     }
 
@@ -104,16 +140,25 @@
       border: 1px solid var(--border);
       background: transparent;
       color: var(--text-muted);
-      border-radius: 8px;
-      padding: 6px 12px;
-      min-height: 40px;
-      min-width: 40px;
-      font-size: 1.15rem;
+      border-radius: 10px;
+      padding: 8px 12px;
+      min-height: 44px;
+      min-width: 44px;
+      font-size: var(--text-body);
+      font-weight: 600;
       cursor: pointer;
       line-height: 1.2;
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      gap: 6px;
+      flex-shrink: 0;
+      transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out);
+    }
+
+    .fav-btn:hover {
+      border-color: var(--accent);
+      color: var(--text);
     }
 
     .fav-btn.is-fav {
@@ -127,96 +172,190 @@
       gap: 8px;
       flex-wrap: wrap;
       align-items: center;
-      margin-top: 8px;
     }
 
     .fav-stop-chip {
-      padding: 9px 14px;
-      min-height: 42px;
-      border-radius: 999px;
+      padding: 10px 14px;
+      min-height: 44px;
+      border-radius: 10px;
       border: 1px solid var(--border);
       background: var(--surface-2);
       color: var(--text);
-      font-size: 0.98rem;
+      font-size: var(--text-body);
       font-weight: 600;
       cursor: pointer;
+      text-align: left;
+      transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out);
+    }
+
+    .fav-stop-chip:hover {
+      border-color: var(--accent);
     }
 
     .fav-stop-chip.active {
       background: var(--accent);
       border-color: var(--accent);
-      color: #fff;
-    }
-
-    .nearest-info {
-      font-size: 1rem;
-      line-height: 1.5;
-      color: #dbeafe;
-      background: rgba(59, 130, 246, 0.14);
-      border: 1px solid rgba(59, 130, 246, 0.4);
-      border-radius: 10px;
-      padding: 10px 12px;
+      color: #ffffff;
     }
 
     .arrival-card {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 14px;
+    }
+
+    .arrival-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .stop-title-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .stop-title {
+      font-size: var(--text-heading);
+      font-weight: 700;
+      line-height: 1.25;
+      color: var(--text);
+    }
+
+    .stop-direction-sub {
+      font-size: var(--text-body);
+      color: var(--text-muted);
     }
 
     .arrival-list {
       display: flex;
+      flex-direction: column;
       gap: 8px;
-      flex-wrap: wrap;
     }
 
     .arrival-chip {
-      padding: 9px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      padding: 12px 14px;
+      min-height: 46px;
       border-radius: 10px;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      font-size: 1.12rem;
-      font-weight: 700;
+      background: var(--row-tint);
+      border-left: 3px solid var(--border);
+      font-size: var(--text-body);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
     }
 
     .arrival-chip.is-current-route {
       background: var(--on-bg);
-      border-color: var(--on-border);
-      color: #4ade80;
-      font-size: 1.2rem;
+      border: 1px solid var(--on-border);
+      padding: 14px 16px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .arrival-route-tag {
+      font-size: var(--text-body);
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .arrival-chip.is-current-route .arrival-route-tag {
+      color: var(--on-text);
+    }
+
+    .arrival-eta-wrap {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .arrival-eta {
+      font-size: var(--text-display);
+      font-weight: 700;
+      line-height: 1.1;
+      letter-spacing: -0.02em;
+      color: var(--on-text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .arrival-clock {
+      font-size: var(--text-body);
+      font-weight: 600;
+      color: var(--on-text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .nearest-info {
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .nearest-main {
+      font-size: var(--text-body);
+      font-weight: 600;
+      color: var(--nearest-text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .nearest-sub {
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .arrival-actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .arrival-actions:empty {
+      display: none;
     }
 
     .rozklad-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: 12px;
-      margin-top: 10px;
+      gap: 16px;
+      margin-top: 14px;
     }
 
     .rozklad-dir {
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px;
+      border-top: 1px solid var(--border);
+      padding-top: 14px;
     }
 
     .rozklad-dir h3 {
-      margin-bottom: 10px;
-      font-size: 1.05rem;
+      margin-bottom: 8px;
+      font-size: var(--text-body);
+      font-weight: 700;
     }
 
     .rozklad-next {
-      font-size: 1rem;
-      color: #4ade80;
+      font-size: var(--text-body);
+      color: var(--on-text);
       margin-bottom: 10px;
       font-weight: 700;
+      font-variant-numeric: tabular-nums;
     }
 
     .rozklad-hours {
       display: flex;
       flex-direction: column;
       gap: 8px;
-      font-size: 1.05rem;
+      font-size: var(--text-body);
       font-variant-numeric: tabular-nums;
     }
 
@@ -228,7 +367,7 @@
 
     .rozklad-hour {
       font-weight: 700;
-      min-width: 30px;
+      min-width: 32px;
       color: var(--text);
     }
 
@@ -239,39 +378,27 @@
     }
 
     .rozklad-min.is-next {
-      color: #4ade80;
-      background: rgba(34, 197, 94, 0.25);
-      padding: 1px 6px;
+      color: var(--on-text);
+      background: var(--on-bg);
+      padding: 2px 6px;
       border-radius: 6px;
       font-weight: 700;
     }
 
     .rozklad-min.is-past {
-      opacity: 0.45;
-    }
-
-    .stop-idx {
-      font-size: 0.88rem;
-      color: var(--text-muted);
-      font-variant-numeric: tabular-nums;
+      opacity: 0.68;
     }
 
     .live-pill {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 0.95rem;
+      font-size: var(--text-sm);
       font-weight: 600;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
+      color: var(--text-muted);
     }
 
     .live-pill.has-vehicles {
-      background: var(--on-bg);
-      border-color: var(--on-border);
-      color: #4ade80;
+      color: var(--on-text);
     }
 
     .bus-marker-wrap {
@@ -290,7 +417,7 @@
       color: #0b0f17;
       font-weight: 800;
       font-size: 14px;
-      border: 2.5px solid #fff;
+      border: 2.5px solid #ffffff;
       border-radius: 999px;
       display: flex;
       align-items: center;
@@ -340,7 +467,39 @@
       }
 
       #map {
-        height: 400px;
+        height: 360px;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .route-select {
+        flex-basis: 100%;
+      }
+
+      .arrival-header {
+        flex-wrap: wrap;
+      }
+
+      .fav-stop-chip {
+        width: 100%;
+      }
+
+      .arrival-actions .btn-primary {
+        width: 100%;
+        min-height: 48px;
+      }
+
+      .map-toolbar {
+        display: flex;
+      }
+
+      #map {
+        height: 240px;
+        border-radius: 0 0 var(--radius) var(--radius);
+      }
+
+      .map-card.is-expanded #map {
+        height: 460px;
       }
     }
   </style>
@@ -352,14 +511,36 @@
         <div class="logo-dot is-on"></div>
         <div>
           <h1 id="routeHeading">Транспорт Хмельницького</h1>
-          <p class="subtitle">Дані з <a href="https://www.city.dozor.tech/ua/khmelnyckyi/city" target="_blank" rel="noopener noreferrer">city.dozor.tech</a> (локальний прототип)</p>
+          <p class="subtitle">Дані з <a href="https://www.city.dozor.tech/ua/khmelnyckyi/city" target="_blank" rel="noopener noreferrer">city.dozor.tech</a></p>
         </div>
       </div>
       <div class="header-actions">
         <a class="btn btn-ghost" href="./">← Графік світла</a>
-        <button class="btn btn-primary" id="refreshLiveBtn" type="button">Оновити GPS</button>
+        <div class="a11y-tools">
+          <button type="button" class="btn btn-ghost btn-tool" id="themeToggleBtn" aria-label="Перемкнути тему">🌙 Тема</button>
+          <button type="button" class="btn btn-ghost btn-tool" id="fontScaleBtn" aria-pressed="false" title="Збільшити розмір тексту">A+</button>
+        </div>
       </div>
     </header>
+
+    <section class="card arrival-card">
+      <div class="arrival-header">
+        <div class="stop-title-group">
+          <h2 class="stop-title" id="selectedStopLabel">Обери зупинку</h2>
+          <div class="stop-direction-sub hidden" id="selectedStopDir"></div>
+        </div>
+        <button type="button" class="fav-btn hidden" id="toggleCurrentFavBtn" title="Додати або прибрати з обраних">☆ В обрані</button>
+      </div>
+      <div class="fav-stops-bar hidden" id="favStopsBar"></div>
+      <div class="arrival-list" id="arrivalList">
+        <span class="hint">Обери зупинку на карті або в списку нижче</span>
+      </div>
+      <div class="nearest-info hidden" id="nearestInfo"></div>
+      <div class="arrival-actions">
+        <button class="btn btn-primary" id="refreshLiveBtn" type="button">Оновити GPS</button>
+        <span class="hint" id="arrivalUpdatedAt"></span>
+      </div>
+    </section>
 
     <section class="card">
       <div class="route-controls">
@@ -369,32 +550,20 @@
       </div>
     </section>
 
-    <section class="card arrival-card">
-      <div class="section-header" style="margin-bottom:0;">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <h2>Зупинка: <span id="selectedStopLabel">обери зупинку</span></h2>
-          <button type="button" class="fav-btn hidden" id="toggleCurrentFavBtn" title="Додати/прибрати з обраних">☆ В обрані</button>
-        </div>
-        <span class="hint" id="arrivalUpdatedAt"></span>
-      </div>
-      <div class="fav-stops-bar hidden" id="favStopsBar"></div>
-      <div class="nearest-info hidden" id="nearestInfo"></div>
-      <div class="arrival-list" id="arrivalList">
-        <span class="hint">Клікни на зупинку на карті або в списку</span>
-      </div>
-    </section>
-
     <div class="alert-banner hidden" id="scheduleNote"></div>
 
     <div class="transport-layout">
-      <section class="card">
+      <section class="card map-card" id="mapCard">
+        <div class="map-toolbar">
+          <span class="hint">Карта маршруту</span>
+          <button type="button" class="btn btn-ghost btn-tool" id="toggleMapBtn">Розгорнути карту ▾</button>
+        </div>
         <div id="map"></div>
       </section>
 
       <section class="card">
         <div class="section-header">
           <h2>Зупинки (<span id="stopsCount">0</span>)</h2>
-          <span class="hint">Клік — показати на карті</span>
         </div>
         <input class="stop-search" id="stopSearch" type="search" placeholder="Пошук зупинки..." />
         <ul class="stops-list" id="stopsList"></ul>
@@ -402,9 +571,9 @@
     </div>
 
     <section class="card" id="rozkladCard">
-      <div class="section-header" style="margin-bottom:8px;">
+      <div class="section-header">
         <div>
-          <h2>Розклад відправлень (khm.rozklad.in.ua)</h2>
+          <h2>Розклад відправлень</h2>
           <span class="hint" id="rozkladSourceHint">Завантаження розкладу...</span>
         </div>
         <div class="view-toggle" id="dayTypeToggle">
@@ -466,6 +635,7 @@
       liveCountPill: document.getElementById('liveCountPill'),
       routeMeta: document.getElementById('routeMeta'),
       selectedStopLabel: document.getElementById('selectedStopLabel'),
+      selectedStopDir: document.getElementById('selectedStopDir'),
       toggleCurrentFavBtn: document.getElementById('toggleCurrentFavBtn'),
       favStopsBar: document.getElementById('favStopsBar'),
       nearestInfo: document.getElementById('nearestInfo'),
@@ -476,13 +646,18 @@
       stopSearch: document.getElementById('stopSearch'),
       stopsList: document.getElementById('stopsList'),
       refreshLiveBtn: document.getElementById('refreshLiveBtn'),
+      themeToggleBtn: document.getElementById('themeToggleBtn'),
+      fontScaleBtn: document.getElementById('fontScaleBtn'),
+      mapCard: document.getElementById('mapCard'),
+      toggleMapBtn: document.getElementById('toggleMapBtn'),
       dayTypeToggle: document.getElementById('dayTypeToggle'),
       rozkladSourceHint: document.getElementById('rozkladSourceHint'),
       rozkladGrid: document.getElementById('rozkladGrid'),
     };
 
     function initMap() {
-      state.map = L.map('map').setView([49.422983, 26.987133], 13);
+      state.map = L.map('map', { zoomControl: false }).setView([49.422983, 26.987133], 13);
+      L.control.zoom({ position: 'bottomright' }).addTo(state.map);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '&copy; OpenStreetMap',
@@ -734,7 +909,7 @@
       }
 
       els.favStopsBar.classList.remove('hidden');
-      els.favStopsBar.innerHTML = '<span class="hint">Обрані:</span>';
+      els.favStopsBar.innerHTML = '';
       for (const stop of favStops) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -766,14 +941,22 @@
       const nowMs = Date.now();
       const ageSec = state.lastLiveFetchedAt ? Math.max(0, Math.round((nowMs - state.lastLiveFetchedAt) / 1000)) : 0;
       const movedSec = hist ? Math.max(0, Math.round((nowMs - hist.lastMovedAt) / 1000)) : 0;
-      const movedTimeStr = hist ? new Date(hist.lastMovedAt).toLocaleTimeString('uk-UA') : '—';
+      const movedTimeStr = hist ? new Date(hist.lastMovedAt).toLocaleTimeString('uk-UA') : '-';
       const staleNote = movedSec >= 120 ? ` · ⚠️ без руху ${Math.floor(movedSec / 60)} хв` : '';
 
       const distLabel = minDist >= 1000 ? `${(minDist / 1000).toFixed(2)} км` : `${Math.round(minDist)} м`;
 
       if (isApproaching === false) {
         els.nearestInfo.classList.remove('hidden');
-        els.nearestInfo.textContent = `Найближча (${nearest.name || nearest.id}): ~${distLabel} позаду · віддаляється (уже проїхала · остання відмітка: ${movedTimeStr}${staleNote})`;
+        els.nearestInfo.innerHTML = '';
+        const mainLine = document.createElement('div');
+        mainLine.className = 'nearest-main';
+        mainLine.textContent = `Найближча (${nearest.name || nearest.id}): ~${distLabel} позаду · уже проїхала`;
+        const subLine = document.createElement('div');
+        subLine.className = 'nearest-sub';
+        subLine.textContent = `Остання відмітка: ${movedTimeStr}${staleNote}`;
+        els.nearestInfo.appendChild(mainLine);
+        els.nearestInfo.appendChild(subLine);
         return;
       }
 
@@ -789,7 +972,15 @@
       const stopsText = typeof stopsAhead === 'number' ? ` · за ${stopsAhead} зуп.` : '';
 
       els.nearestInfo.classList.remove('hidden');
-      els.nearestInfo.textContent = `Найближча (${nearest.name || nearest.id}): ~${distLabel} по маршруту${stopsText} · орієнтовно ~${etaMin} хв (${speedFact}, відмітка: ${movedTimeStr}${staleNote})`;
+      els.nearestInfo.innerHTML = '';
+      const mainLine = document.createElement('div');
+      mainLine.className = 'nearest-main';
+      mainLine.textContent = `Найближча: ~${etaMin} хв · ${distLabel}${stopsText}`;
+      const subLine = document.createElement('div');
+      subLine.className = 'nearest-sub';
+      subLine.textContent = `Борт ${nearest.name || nearest.id} · ${speedFact} · відмітка ${movedTimeStr}${staleNote}`;
+      els.nearestInfo.appendChild(mainLine);
+      els.nearestInfo.appendChild(subLine);
     }
 
     function renderStopsList(filterText = '') {
@@ -806,6 +997,7 @@
         nameWrap.className = 'stop-name-wrap';
 
         const name = document.createElement('span');
+        name.className = 'stop-name';
         name.textContent = stop.name;
         nameWrap.appendChild(name);
 
@@ -830,11 +1022,6 @@
           toggleFavStop(stop.id);
         });
 
-        const idx = document.createElement('span');
-        idx.className = 'stop-idx';
-        idx.textContent = `#${stop.idx + 1}`;
-
-        actions.appendChild(idx);
         actions.appendChild(favBtn);
 
         li.appendChild(nameWrap);
@@ -866,7 +1053,16 @@
     async function selectStop(stop, centerMap = false) {
       state.selectedStopId = String(stop.id);
       localStorage.setItem(STOP_STORAGE_KEY, state.selectedStopId);
-      els.selectedStopLabel.textContent = stop.directionLabel ? `${stop.name} (${stop.directionLabel})` : stop.name;
+      els.selectedStopLabel.textContent = stop.name;
+      if (els.selectedStopDir) {
+        if (stop.directionLabel) {
+          els.selectedStopDir.textContent = stop.directionLabel;
+          els.selectedStopDir.classList.remove('hidden');
+        } else {
+          els.selectedStopDir.textContent = '';
+          els.selectedStopDir.classList.add('hidden');
+        }
+      }
       updateFavButtonState();
       updateStopMarkerStyles();
       renderFavStopsBar();
@@ -899,7 +1095,9 @@
         : '';
       const dirInfo = stop.directionLabel ? `<div style="color:#475569;font-size:14px;">${stop.directionLabel}</div>` : '';
 
-      let arrHtml = '<div style="margin-top:4px;">Немає активних рейсів</div>';
+      let arrHtml = state.staticMode
+        ? '<div style="margin-top:4px;">Статичний режим (живий GPS недоступний)</div>'
+        : '<div style="margin-top:4px;">Немає активних рейсів</div>';
       if (arrivals && arrivals.length > 0) {
         const top = arrivals.slice(0, 4).map((a) => `<b>№${a.shortName}</b> · ${formatArrivalTime(a.timeText)}`).join('<br/>');
         arrHtml = `<div style="margin-top:6px;">${top}</div>`;
@@ -913,6 +1111,7 @@
       if (state.staticMode) {
         els.arrivalUpdatedAt.textContent = '';
         els.arrivalList.innerHTML = '<span class="hint">Живий прогноз по зупинці доступний лише при локальному запуску сервера (через обмеження CORS у DozoR). <a href="https://www.city.dozor.tech/ua/khmelnyckyi/city" target="_blank" rel="noopener noreferrer">Відкрити DozoR ↗</a></span>';
+        updateSelectedStopPopup([]);
         return;
       }
       try {
@@ -940,10 +1139,46 @@
         });
 
         for (const arr of sorted) {
-          const chip = document.createElement('span');
+          const chip = document.createElement('div');
           const isCurrent = arr.routeId === state.currentRoute?.id;
           chip.className = `arrival-chip${isCurrent ? ' is-current-route' : ''}`;
-          chip.textContent = `№${arr.shortName} · ${formatArrivalTime(arr.timeText)}`;
+
+          const routeTag = document.createElement('span');
+          routeTag.className = 'arrival-route-tag';
+          routeTag.textContent = `№${arr.shortName}`;
+
+          const trimmedTime = String(arr.timeText || '').trim();
+          if (isCurrent) {
+            const etaWrap = document.createElement('div');
+            etaWrap.className = 'arrival-eta-wrap';
+
+            const etaMain = document.createElement('span');
+            etaMain.className = 'arrival-eta';
+
+            if (/^\d+$/.test(trimmedTime)) {
+              const mins = Number(trimmedTime);
+              const etaDt = new Date(Date.now() + mins * 60000);
+              const hhmm = etaDt.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
+              etaMain.textContent = `${mins} хв`;
+              const clock = document.createElement('span');
+              clock.className = 'arrival-clock';
+              clock.textContent = `≈ ${hhmm}`;
+              etaWrap.appendChild(etaMain);
+              etaWrap.appendChild(clock);
+            } else {
+              etaMain.textContent = trimmedTime;
+              etaWrap.appendChild(etaMain);
+            }
+
+            chip.appendChild(routeTag);
+            chip.appendChild(etaWrap);
+          } else {
+            const timeEl = document.createElement('span');
+            timeEl.textContent = formatArrivalTime(arr.timeText);
+            chip.appendChild(routeTag);
+            chip.appendChild(timeEl);
+          }
+
           els.arrivalList.appendChild(chip);
         }
         updateSelectedStopPopup(sorted);
@@ -958,10 +1193,15 @@
       if (!skipHistory) state.lastLiveFetchedAt = nowMs;
       state.vehiclesLayer.clearLayers();
       const count = live?.count || 0;
-      els.liveCountPill.classList.toggle('has-vehicles', count > 0);
-      els.liveCountPill.textContent = count > 0
-        ? `На лінії: ${count} од.`
-        : 'На лінії: 0 од. (зараз не курсує)';
+      if (state.staticMode) {
+        els.liveCountPill.classList.remove('has-vehicles');
+        els.liveCountPill.textContent = 'Статичний режим (без GPS)';
+      } else {
+        els.liveCountPill.classList.toggle('has-vehicles', count > 0);
+        els.liveCountPill.textContent = count > 0
+          ? `На лінії: ${count} од.`
+          : 'На лінії: 0 од. (зараз не курсує)';
+      }
 
       const activeStop = state.stops.find((s) => String(s.id) === String(state.selectedStopId));
       const nearestMatch = getNearestVehicleForStop(activeStop);
@@ -1218,12 +1458,57 @@
       renderRozklad();
     });
 
+    function syncDisplayControls() {
+      const theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+      if (els.themeToggleBtn) {
+        els.themeToggleBtn.textContent = theme === 'light' ? '🌙 Темна' : '☀️ Світла';
+        els.themeToggleBtn.setAttribute('aria-pressed', String(theme === 'light'));
+      }
+      const metaTheme = document.getElementById('themeColorMeta');
+      if (metaTheme) metaTheme.content = theme === 'light' ? '#f8fafc' : '#0b0f17';
+
+      const isLarge = document.documentElement.dataset.fontScale === 'large';
+      if (els.fontScaleBtn) {
+        els.fontScaleBtn.setAttribute('aria-pressed', String(isLarge));
+        els.fontScaleBtn.textContent = isLarge ? 'A−' : 'A+';
+      }
+    }
+
+    syncDisplayControls();
+
+    if (els.themeToggleBtn) {
+      els.themeToggleBtn.addEventListener('click', () => {
+        const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+        document.documentElement.dataset.theme = next;
+        try { localStorage.setItem('light_app_theme', next); } catch {}
+        syncDisplayControls();
+      });
+    }
+
+    if (els.fontScaleBtn) {
+      els.fontScaleBtn.addEventListener('click', () => {
+        const next = document.documentElement.dataset.fontScale === 'large' ? 'normal' : 'large';
+        if (next === 'large') document.documentElement.dataset.fontScale = 'large';
+        else delete document.documentElement.dataset.fontScale;
+        try { localStorage.setItem('light_app_font_scale', next); } catch {}
+        syncDisplayControls();
+      });
+    }
+
+    if (els.toggleMapBtn && els.mapCard) {
+      els.toggleMapBtn.addEventListener('click', () => {
+        const expanded = els.mapCard.classList.toggle('is-expanded');
+        els.toggleMapBtn.textContent = expanded ? 'Згорнути карту ▴' : 'Розгорнути карту ▾';
+        if (state.map) setTimeout(() => state.map.invalidateSize(), 120);
+      });
+    }
+
     (async () => {
       initMap();
       await loadRoutesList();
       await loadRoute('54');
       if (state.staticMode) {
-        els.liveCountPill.textContent = 'GitHub Pages: статичний режим (без GPS)';
+        els.liveCountPill.textContent = 'Статичний режим (без GPS)';
       } else {
         setInterval(refreshLive, 10000);
       }

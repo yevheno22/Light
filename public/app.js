@@ -28,13 +28,15 @@ const state = {
   focusedQueue: (initialSaved && initialSaved[0]) || '1.1',
   activeProfile: 'default',
   selectedDate: 'next24',
-  viewMode: localStorage.getItem('hoe_view_mode') || 'clock',
+  viewMode: localStorage.getItem('hoe_view_mode') || (window.innerWidth <= 640 ? 'grid' : 'clock'),
   showPast: false,
 };
 
 const els = {
   headerDot: document.getElementById('headerDot'),
   refreshBtn: document.getElementById('refreshBtn'),
+  themeToggleBtn: document.getElementById('themeToggleBtn'),
+  fontScaleBtn: document.getElementById('fontScaleBtn'),
   syncStatus: document.getElementById('syncStatus'),
   clockNow: document.getElementById('clockNow'),
   alertBanner: document.getElementById('alertBanner'),
@@ -362,7 +364,7 @@ function buildStatusCardElement(queueId, nowMs) {
     if (current.isOn) {
       card.classList.add('is-on');
       badge.textContent = `Підчерга ${queueId} · Світло є`;
-      headline.textContent = 'Електроенергія є';
+      headline.textContent = '⚡ Електроенергія є';
       subtext.textContent = nextSeg
         ? `Вимкнуть о ${endTimeStr}`
         : `Світло буде щонайменше до ${endTimeStr}`;
@@ -370,7 +372,7 @@ function buildStatusCardElement(queueId, nowMs) {
     } else {
       card.classList.add('is-off');
       badge.textContent = `Підчерга ${queueId} · Відключення`;
-      headline.textContent = 'Світла немає';
+      headline.textContent = '✕ Світла немає';
       subtext.textContent = nextSeg
         ? `Увімкнуть о ${endTimeStr}`
         : `Відключення до ${endTimeStr}`;
@@ -499,7 +501,7 @@ function renderOutageEvents(nowMs) {
 
     const range = document.createElement('div');
     range.className = 'event-time-range';
-    range.textContent = `${ev.startDisplay} – ${ev.endDisplay}`;
+    range.textContent = `${ev.startDisplay}–${ev.endDisplay}`;
 
     info.appendChild(title);
     info.appendChild(range);
@@ -514,6 +516,7 @@ function renderOutageEvents(nowMs) {
       cdLabel.textContent = 'Орієнтовно до відновлення';
 
       const cdVal = document.createElement('span');
+      cdVal.className = 'event-countdown-value';
       cdVal.textContent = formatCountdown((ev.endMs - nowMs) / 1000);
 
       cd.appendChild(cdLabel);
@@ -779,30 +782,30 @@ function renderClockView(hours, totalOnMin, labelTitle) {
     const p1 = polar(r, startDeg);
     const p2 = polar(r, endDeg);
     const color = !slot.hasData
-      ? '#334155'
+      ? 'var(--border)'
       : slot.stateKind === 'off'
       ? 'rgba(239, 68, 68, 0.85)'
       : slot.stateKind === 'partial'
       ? 'rgba(245, 158, 11, 0.85)'
-      : 'rgba(34, 197, 94, 0.75)';
-    const opacity = slot.isPast ? '0.45' : '1';
+      : 'rgba(34, 197, 94, 0.78)';
+    const opacity = slot.isPast ? '0.52' : '1';
     paths += `<path d="M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} A ${r} ${r} 0 0 1 ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}" fill="none" stroke="${color}" stroke-width="${strokeW}" stroke-opacity="${opacity}"><title>${slot.title}</title></path>`;
 
     if (slot.isNow) {
       const np1 = polar(r - strokeW / 2 - 3, i * 15);
       const np2 = polar(r + strokeW / 2 + 3, i * 15);
-      paths += `<line x1="${np1.x.toFixed(1)}" y1="${np1.y.toFixed(1)}" x2="${np2.x.toFixed(1)}" y2="${np2.y.toFixed(1)}" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>`;
+      paths += `<line x1="${np1.x.toFixed(1)}" y1="${np1.y.toFixed(1)}" x2="${np2.x.toFixed(1)}" y2="${np2.y.toFixed(1)}" stroke="var(--text)" stroke-width="3" stroke-linecap="round"/>`;
     }
 
     if (i % 3 === 0) {
       const lp = polar(labelR, i * 15);
-      paths += `<text x="${lp.x.toFixed(1)}" y="${lp.y.toFixed(1)}" fill="#93a1b8" font-size="10" font-weight="600" text-anchor="middle" dominant-baseline="central">${String(slot.hour).padStart(2, '0')}</text>`;
+      paths += `<text x="${lp.x.toFixed(1)}" y="${lp.y.toFixed(1)}" fill="var(--clock-hour-text)" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="central">${String(slot.hour).padStart(2, '0')}</text>`;
     }
   }
 
   const centerText = `
-    <text x="${cx}" y="${cy - 8}" fill="#eef2f8" font-size="14" font-weight="700" text-anchor="middle">${labelTitle}</text>
-    <text x="${cx}" y="${cy + 12}" fill="#86efac" font-size="11" font-weight="600" text-anchor="middle">${formatDurationMinutes(totalOnMin)} світла</text>
+    <text x="${cx}" y="${cy - 8}" fill="var(--clock-ring-text)" font-size="15" font-weight="700" text-anchor="middle">${labelTitle}</text>
+    <text x="${cx}" y="${cy + 12}" fill="var(--on-text)" font-size="13" font-weight="600" text-anchor="middle">${formatDurationMinutes(totalOnMin)} світла</text>
   `;
 
   els.clockView.innerHTML = `<svg class="clock-svg" viewBox="0 0 240 240">${paths}${centerText}</svg>`;
@@ -1079,6 +1082,43 @@ const matrixDetails = document.getElementById('matrixDetails');
 if (matrixDetails) {
   matrixDetails.addEventListener('toggle', () => {
     if (matrixDetails.open) renderMatrix();
+  });
+}
+
+function syncDisplayControls() {
+  const theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+  if (els.themeToggleBtn) {
+    els.themeToggleBtn.textContent = theme === 'light' ? '🌙 Темна' : '☀️ Світла';
+    els.themeToggleBtn.setAttribute('aria-pressed', String(theme === 'light'));
+  }
+  const metaTheme = document.getElementById('themeColorMeta');
+  if (metaTheme) metaTheme.content = theme === 'light' ? '#f8fafc' : '#0b0f17';
+
+  const isLarge = document.documentElement.dataset.fontScale === 'large';
+  if (els.fontScaleBtn) {
+    els.fontScaleBtn.setAttribute('aria-pressed', String(isLarge));
+    els.fontScaleBtn.textContent = isLarge ? 'A−' : 'A+';
+  }
+}
+
+syncDisplayControls();
+
+if (els.themeToggleBtn) {
+  els.themeToggleBtn.addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('light_app_theme', next); } catch {}
+    syncDisplayControls();
+  });
+}
+
+if (els.fontScaleBtn) {
+  els.fontScaleBtn.addEventListener('click', () => {
+    const next = document.documentElement.dataset.fontScale === 'large' ? 'normal' : 'large';
+    if (next === 'large') document.documentElement.dataset.fontScale = 'large';
+    else delete document.documentElement.dataset.fontScale;
+    try { localStorage.setItem('light_app_font_scale', next); } catch {}
+    syncDisplayControls();
   });
 }
 

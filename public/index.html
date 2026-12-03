@@ -3,8 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#0b0f17" />
+  <meta name="theme-color" content="#0b0f17" id="themeColorMeta" />
   <title>Графік відключень світла · Хмельниччина</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('light_app_theme');
+        if (!t) t = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        document.documentElement.dataset.theme = t;
+        var fs = localStorage.getItem('light_app_font_scale');
+        if (fs === 'large') document.documentElement.dataset.fontScale = 'large';
+        var m = document.getElementById('themeColorMeta');
+        if (m) m.content = t === 'light' ? '#f8fafc' : '#0b0f17';
+      } catch (e) {}
+    })();
+  </script>
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="stylesheet" href="styles.css" />
@@ -20,22 +33,14 @@
         </div>
       </div>
       <div class="header-actions">
-        <a class="btn btn-ghost" href="transport.html">
-          🚌 Маршрут 54
-        </a>
-        <a class="btn btn-ghost" href="https://hoe.com.ua/shutdown/queue" target="_blank" rel="noopener noreferrer">
-          Дізнатися свою чергу ↗
-        </a>
-        <button class="btn btn-primary" id="refreshBtn" type="button">
-          Оновити
-        </button>
+        <a class="btn btn-ghost" href="transport.html">🚌 Маршрут 54</a>
+        <div class="a11y-tools">
+          <button type="button" class="btn btn-ghost btn-tool" id="themeToggleBtn" aria-label="Перемкнути тему">🌙 Тема</button>
+          <button type="button" class="btn btn-ghost btn-tool" id="fontScaleBtn" aria-pressed="false" title="Збільшити розмір тексту">A+</button>
+        </div>
+        <button class="btn btn-primary" id="refreshBtn" type="button">Оновити</button>
       </div>
     </header>
-
-    <div class="meta-bar" id="metaBar">
-      <span id="syncStatus">Завантаження графіка...</span>
-      <span id="clockNow" class="clock-now"></span>
-    </div>
 
     <div class="alert-banner hidden" id="alertBanner"></div>
 
@@ -44,7 +49,7 @@
         <summary class="queue-summary">
           <div class="selected-title-wrap">
             <h2>Твої підчерги</h2>
-            <span class="selected-pill" id="selectedQueuesLabel">Обрано: —</span>
+            <span class="selected-pill" id="selectedQueuesLabel">Обрано: -</span>
             <div class="view-toggle hidden" id="profileSwitch">
               <button type="button" class="view-btn active" data-profile="default">Дім</button>
               <button type="button" class="view-btn" data-profile="alt">Дім 2</button>
@@ -54,7 +59,10 @@
           <span class="summary-toggle-hint">Змінити ▾</span>
         </summary>
         <div class="queue-details-body">
-          <span class="hint">Клік додає/прибирає · зберігається локально</span>
+          <div class="queue-details-actions">
+            <span class="hint">Клік додає/прибирає · зберігається локально</span>
+            <a class="queue-lookup-link" href="https://hoe.com.ua/shutdown/queue" target="_blank" rel="noopener noreferrer">Дізнатися свою чергу ↗</a>
+          </div>
           <div class="queue-grid" id="queueGrid"></div>
         </div>
       </details>
@@ -72,7 +80,7 @@
       <div class="day-summary-row">
         <div class="day-summary" id="daySummary"></div>
         <div class="view-toggle" id="viewToggle">
-          <button type="button" class="view-btn active" data-view="clock">Циферблат</button>
+          <button type="button" class="view-btn" data-view="clock">Циферблат</button>
           <button type="button" class="view-btn" data-view="grid">Сітка</button>
         </div>
       </div>
@@ -96,7 +104,7 @@
     <section class="card matrix-card">
       <details class="matrix-details" id="matrixDetails">
         <summary class="queue-summary">
-          <h2>Усі підчерги на <span id="matrixDateLabel">—</span></h2>
+          <h2>Усі підчерги на <span id="matrixDateLabel">-</span></h2>
           <span class="summary-toggle-hint">Розгорнути ▾</span>
         </summary>
         <div class="matrix-details-body">
@@ -107,6 +115,11 @@
         </div>
       </details>
     </section>
+
+    <div class="meta-bar" id="metaBar">
+      <span id="syncStatus">Завантаження графіка...</span>
+      <span id="clockNow" class="clock-now"></span>
+    </div>
   </div>
 
   <script src="app.js"></script>
