@@ -514,19 +514,47 @@
       return trimmed;
     }
 
+    function bearingDeg(lat1, lng1, lat2, lng2) {
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const toDeg = (rad) => (rad * 180) / Math.PI;
+      const y = Math.sin(toRad(lng2 - lng1)) * Math.cos(toRad(lat2));
+      const x =
+        Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+        Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lng2 - lng1));
+      return (toDeg(Math.atan2(y, x)) + 360) % 360;
+    }
+
+    function angleDiffDeg(a, b) {
+      const d = Math.abs(a - b) % 360;
+      return d > 180 ? 360 - d : d;
+    }
+
     function getNearestVehicleForStop(stop) {
       if (!stop || state.staticMode || !state.lastVehicles.length) return null;
-      let nearest = null;
-      let minDist = Infinity;
+
+      let bestApproaching = null;
+      let bestApproachingDist = Infinity;
+      let bestAny = null;
+      let bestAnyDist = Infinity;
+
       for (const v of state.lastVehicles) {
         if (!v.lat || !v.lng) continue;
         const d = haversineMeters(stop.lat, stop.lng, v.lat, v.lng);
-        if (d < minDist) {
-          minDist = d;
-          nearest = v;
+        const hasAzimuth = typeof v.azimuth === 'number';
+        const diff = hasAzimuth ? angleDiffDeg(v.azimuth, bearingDeg(v.lat, v.lng, stop.lat, stop.lng)) : null;
+        const isApproaching = diff === null ? null : diff <= 95;
+
+        if (isApproaching !== false && d < bestApproachingDist) {
+          bestApproachingDist = d;
+          bestApproaching = { vehicle: v, distMeters: d, isApproaching };
+        }
+        if (d < bestAnyDist) {
+          bestAnyDist = d;
+          bestAny = { vehicle: v, distMeters: d, isApproaching };
         }
       }
-      return nearest ? { vehicle: nearest, distMeters: minDist } : null;
+
+      return bestApproaching || bestAny;
     }
 
     function haversineMeters(lat1, lng1, lat2, lng2) {
@@ -592,7 +620,7 @@
         els.nearestInfo.classList.add('hidden');
         return;
       }
-      const { vehicle: nearest, distMeters: minDist } = near;
+      const { vehicle: nearest, distMeters: minDist, isApproaching } = near;
 
       const hist = state.vehicleHistory.get(String(nearest.id));
       const nowMs = Date.now();
@@ -601,17 +629,25 @@
       const movedTimeStr = hist ? new Date(hist.lastMovedAt).toLocaleTimeString('uk-UA') : '—';
       const staleNote = movedSec >= 120 ? ` · ⚠️ без руху ${Math.floor(movedSec / 60)} хв` : '';
 
+      const distLabel = minDist >= 1000 ? `${(minDist / 1000).toFixed(2)} км` : `${Math.round(minDist)} м`;
+
+      if (isApproaching === false) {
+        els.nearestInfo.classList.remove('hidden');
+        els.nearestInfo.textContent = `Найближча (${nearest.name || nearest.id}): ~${distLabel} · віддаляється (уже проїхала або їде в інший бік · остання відмітка: ${movedTimeStr}${staleNote})`;
+        return;
+      }
+
       const speedKmh = nearest.speed && nearest.speed > 5 ? nearest.speed : 25;
       // Account for ~25s typical GPS reporting lag + polling age
       const effectiveLagSec = 25 + ageSec;
       const lagOffsetMeters = (speedKmh / 3.6) * effectiveLagSec;
       const minEstMeters = Math.max(0, Math.round(minDist - lagOffsetMeters));
       const maxEstMeters = Math.round(minDist + 100);
-      const distLabel = minDist >= 1000 ? `${(minDist / 1000).toFixed(2)} км` : `${Math.round(minDist)} м`;
       const etaMin = Math.max(1, Math.round(minEstMeters / (speedKmh / 3.6) / 60));
+      const dirLabel = isApproaching === true ? 'прямує до зупинки · ' : '';
 
       els.nearestInfo.classList.remove('hidden');
-      els.nearestInfo.textContent = `Найближча (${nearest.name || nearest.id}): ~${distLabel} (з урахуванням лагу GPS: ${minEstMeters}–${maxEstMeters} м · ~${etaMin} хв, ${nearest.speed ?? '—'} км/год, остання відмітка руху: ${movedTimeStr}${staleNote})`;
+      els.nearestInfo.textContent = `Найближча (${nearest.name || nearest.id}): ${dirLabel}~${distLabel} (з лагом GPS: ${minEstMeters}–${maxEstMeters} м · ~${etaMin} хв, ${nearest.speed ?? '—'} км/год, відмітка: ${movedTimeStr}${staleNote})`;
     }
 
     function renderStopsList(filterText = '') {
@@ -702,8 +738,9 @@
       if (!stop || !marker) return;
 
       const near = getNearestVehicleForStop(stop);
+      const nearDir = near ? (near.isApproaching === false ? ' · віддаляється' : near.isApproaching === true ? ' · їде до вас' : '') : '';
       const nearLine = near
-        ? `<br/><small style="color:#60a5fa">Найближча: ${near.vehicle.name || near.vehicle.id} (~${near.distMeters >= 1000 ? `${(near.distMeters / 1000).toFixed(2)} км` : `${Math.round(near.distMeters)} м`})</small>`
+        ? `<br/><small style="color:#60a5fa">Найближча: ${near.vehicle.name || near.vehicle.id} (~${near.distMeters >= 1000 ? `${(near.distMeters / 1000).toFixed(2)} км` : `${Math.round(near.distMeters)} м`}${nearDir})</small>`
         : '';
 
       let arrHtml = '<br/><small>Немає активних рейсів</small>';
@@ -772,7 +809,7 @@
 
       const activeStop = state.stops.find((s) => String(s.id) === String(state.selectedStopId));
       const nearestMatch = getNearestVehicleForStop(activeStop);
-      const nearestId = nearestMatch ? String(nearestMatch.vehicle.id) : null;
+      const nearestId = nearestMatch && nearestMatch.isApproaching !== false ? String(nearestMatch.vehicle.id) : null;
 
       for (const v of state.lastVehicles) {
         if (!v.lat || !v.lng) continue;
