@@ -279,6 +279,12 @@
       background: #f59e0b;
     }
 
+    .bus-marker.is-nearest {
+      border-color: #fbbf24;
+      box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.45), 0 2px 10px rgba(0, 0, 0, 0.7);
+      transform: scale(1.15);
+    }
+
     .bus-arrow-ring {
       position: absolute;
       inset: 0;
@@ -497,6 +503,32 @@
       els.refreshLiveBtn.classList.add('hidden');
     }
 
+    function formatArrivalTime(rawText) {
+      const trimmed = String(rawText || '').trim();
+      if (/^\d+$/.test(trimmed)) {
+        const mins = Number(trimmed);
+        const eta = new Date(Date.now() + mins * 60000);
+        const hhmm = eta.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
+        return `${mins} хв (≈ ${hhmm})`;
+      }
+      return trimmed;
+    }
+
+    function getNearestVehicleForStop(stop) {
+      if (!stop || state.staticMode || !state.lastVehicles.length) return null;
+      let nearest = null;
+      let minDist = Infinity;
+      for (const v of state.lastVehicles) {
+        if (!v.lat || !v.lng) continue;
+        const d = haversineMeters(stop.lat, stop.lng, v.lat, v.lng);
+        if (d < minDist) {
+          minDist = d;
+          nearest = v;
+        }
+      }
+      return nearest ? { vehicle: nearest, distMeters: minDist } : null;
+    }
+
     function haversineMeters(lat1, lng1, lat2, lng2) {
       const R = 6371000;
       const toRad = (deg) => (deg * Math.PI) / 180;
@@ -542,7 +574,11 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `fav-stop-chip${String(stop.id) === String(state.selectedStopId) ? ' active' : ''}`;
-        btn.textContent = `★ ${stop.name}`;
+        const near = getNearestVehicleForStop(stop);
+        const nearLabel = near
+          ? ` · ${near.distMeters >= 1000 ? `${(near.distMeters / 1000).toFixed(1)} км` : `${Math.round(near.distMeters)} м`}`
+          : '';
+        btn.textContent = `★ ${stop.name}${nearLabel}`;
         btn.addEventListener('click', () => selectStop(stop, true));
         els.favStopsBar.appendChild(btn);
       }
@@ -551,26 +587,12 @@
     function renderNearestVehicleInfo() {
       if (!els.nearestInfo) return;
       const stop = state.stops.find((s) => String(s.id) === String(state.selectedStopId));
-      if (!stop || state.staticMode || !state.lastVehicles.length) {
+      const near = getNearestVehicleForStop(stop);
+      if (!near) {
         els.nearestInfo.classList.add('hidden');
         return;
       }
-
-      let nearest = null;
-      let minDist = Infinity;
-      for (const v of state.lastVehicles) {
-        if (!v.lat || !v.lng) continue;
-        const d = haversineMeters(stop.lat, stop.lng, v.lat, v.lng);
-        if (d < minDist) {
-          minDist = d;
-          nearest = v;
-        }
-      }
-
-      if (!nearest) {
-        els.nearestInfo.classList.add('hidden');
-        return;
-      }
+      const { vehicle: nearest, distMeters: minDist } = near;
 
       const hist = state.vehicleHistory.get(String(nearest.id));
       const nowMs = Date.now();
@@ -637,14 +659,31 @@
       }
     }
 
+    function updateStopMarkerStyles() {
+      for (const stop of state.stops) {
+        const marker = state.stopMarkers.get(stop.id);
+        if (!marker) continue;
+        const isSelected = String(stop.id) === String(state.selectedStopId);
+        marker.setStyle({
+          radius: isSelected ? 8 : 5,
+          color: isSelected ? '#3b82f6' : '#ffffff',
+          weight: isSelected ? 3 : 1.5,
+          fillColor: isSelected ? '#fbbf24' : '#f59e0b',
+        });
+        if (isSelected) marker.bringToFront();
+      }
+    }
+
     async function selectStop(stop, centerMap = false) {
       state.selectedStopId = String(stop.id);
       localStorage.setItem(STOP_STORAGE_KEY, state.selectedStopId);
       els.selectedStopLabel.textContent = stop.name;
       updateFavButtonState();
+      updateStopMarkerStyles();
       renderFavStopsBar();
       renderStopsList(els.stopSearch.value);
       renderNearestVehicleInfo();
+      updateVehiclesOnMap({ count: state.lastVehicles.length, vehicles: state.lastVehicles }, true);
 
       if (centerMap) {
         const marker = state.stopMarkers.get(stop.id);
@@ -655,6 +694,25 @@
       }
 
       await refreshArrivals();
+    }
+
+    function updateSelectedStopPopup(arrivals) {
+      const stop = state.stops.find((s) => String(s.id) === String(state.selectedStopId));
+      const marker = stop ? state.stopMarkers.get(stop.id) : null;
+      if (!stop || !marker) return;
+
+      const near = getNearestVehicleForStop(stop);
+      const nearLine = near
+        ? `<br/><small style="color:#60a5fa">Найближча: ${near.vehicle.name || near.vehicle.id} (~${near.distMeters >= 1000 ? `${(near.distMeters / 1000).toFixed(2)} км` : `${Math.round(near.distMeters)} м`})</small>`
+        : '';
+
+      let arrHtml = '<br/><small>Немає активних рейсів</small>';
+      if (arrivals && arrivals.length > 0) {
+        const top = arrivals.slice(0, 4).map((a) => `<b>№${a.shortName}</b> · ${formatArrivalTime(a.timeText)}`).join('<br/>');
+        arrHtml = `<div style="margin-top:4px;font-size:12px;">${top}</div>`;
+      }
+
+      marker.setPopupContent(`<b>${stop.name}</b>${nearLine}${arrHtml}`);
     }
 
     async function refreshArrivals() {
@@ -677,6 +735,7 @@
           span.className = 'hint';
           span.textContent = 'Немає активних рейсів до цієї зупинки зараз';
           els.arrivalList.appendChild(span);
+          updateSelectedStopPopup([]);
           return;
         }
 
@@ -691,18 +750,19 @@
           const chip = document.createElement('span');
           const isCurrent = arr.routeId === state.currentRoute?.id;
           chip.className = `arrival-chip${isCurrent ? ' is-current-route' : ''}`;
-          chip.textContent = `№${arr.shortName} · ${arr.timeText}`;
+          chip.textContent = `№${arr.shortName} · ${formatArrivalTime(arr.timeText)}`;
           els.arrivalList.appendChild(chip);
         }
+        updateSelectedStopPopup(sorted);
       } catch (err) {
         els.arrivalList.innerHTML = `<span class="hint">Помилка: ${err.message}</span>`;
       }
     }
 
-    function updateVehiclesOnMap(live) {
+    function updateVehiclesOnMap(live, skipHistory = false) {
       const nowMs = Date.now();
       state.lastVehicles = live?.vehicles || [];
-      state.lastLiveFetchedAt = nowMs;
+      if (!skipHistory) state.lastLiveFetchedAt = nowMs;
       state.vehiclesLayer.clearLayers();
       const count = live?.count || 0;
       els.liveCountPill.classList.toggle('has-vehicles', count > 0);
@@ -710,27 +770,34 @@
         ? `На лінії: ${count} од.`
         : 'На лінії: 0 од. (зараз не курсує)';
 
+      const activeStop = state.stops.find((s) => String(s.id) === String(state.selectedStopId));
+      const nearestMatch = getNearestVehicleForStop(activeStop);
+      const nearestId = nearestMatch ? String(nearestMatch.vehicle.id) : null;
+
       for (const v of state.lastVehicles) {
         if (!v.lat || !v.lng) continue;
         const vid = String(v.id);
-        const prev = state.vehicleHistory.get(vid);
-        const moved = !prev || prev.lat !== v.lat || prev.lng !== v.lng;
-        const entry = {
-          lat: v.lat,
-          lng: v.lng,
-          lastMovedAt: moved ? nowMs : prev.lastMovedAt,
-          lastSeenAt: nowMs,
-        };
-        state.vehicleHistory.set(vid, entry);
+        let entry = state.vehicleHistory.get(vid);
+        if (!skipHistory || !entry) {
+          const moved = !entry || entry.lat !== v.lat || entry.lng !== v.lng;
+          entry = {
+            lat: v.lat,
+            lng: v.lng,
+            lastMovedAt: moved ? nowMs : entry.lastMovedAt,
+            lastSeenAt: nowMs,
+          };
+          state.vehicleHistory.set(vid, entry);
+        }
 
         const staleSec = Math.round((nowMs - entry.lastMovedAt) / 1000);
         const isStale = staleSec >= 120;
+        const isNearest = nearestId === vid;
         const arrowHtml = v.azimuth != null
           ? `<div class="bus-arrow-ring" style="transform: rotate(${v.azimuth}deg)"><div class="bus-arrow"></div></div>`
           : '';
         const icon = L.divIcon({
           className: '',
-          html: `<div class="bus-marker-wrap">${arrowHtml}<div class="bus-marker${isStale ? ' is-stale' : ''}">${state.currentRoute?.shortName || '🚌'}</div></div>`,
+          html: `<div class="bus-marker-wrap">${arrowHtml}<div class="bus-marker${isStale ? ' is-stale' : ''}${isNearest ? ' is-nearest' : ''}">${state.currentRoute?.shortName || '🚌'}</div></div>`,
           iconSize: [34, 34],
           iconAnchor: [17, 17],
         });
@@ -738,9 +805,10 @@
         const speedStr = v.speed != null ? ` · ${v.speed} км/год` : '';
         const movedTimeStr = new Date(entry.lastMovedAt).toLocaleTimeString('uk-UA');
         const seenTimeStr = new Date(entry.lastSeenAt).toLocaleTimeString('uk-UA');
+        const nearBadge = isNearest ? `<br/><span style="color:#fbbf24;font-weight:700;">★ Найближча до обраної зупинки</span>` : '';
         const staleWarn = isStale ? `<br/><span style="color:#fbbf24">Без руху ${Math.floor(staleSec / 60)} хв (зупинка або втрата GPS)</span>` : '';
         marker.bindPopup(
-          `<b>${state.currentRoute?.name || 'Транспорт'}</b><br/>` +
+          `<b>${state.currentRoute?.name || 'Транспорт'}</b>${nearBadge}<br/>` +
           `Борт: ${v.name || v.id}${speedStr}<br/>` +
           `Остання відмітка руху: <b>${movedTimeStr}</b><br/>` +
           `<small>Отримано: ${seenTimeStr} (лаг GPS ~20–30 с)</small>${staleWarn}`
@@ -748,7 +816,10 @@
         marker.addTo(state.vehiclesLayer);
       }
 
-      renderNearestVehicleInfo();
+      if (!skipHistory) {
+        renderFavStopsBar();
+        renderNearestVehicleInfo();
+      }
     }
 
     async function loadRoute(query) {
