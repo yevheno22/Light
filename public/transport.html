@@ -35,8 +35,9 @@
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 8px 12px;
-      font-size: 0.9rem;
+      padding: 12px 14px;
+      min-height: 46px;
+      font-size: 1rem;
     }
 
     .route-select {
@@ -46,29 +47,29 @@
 
     .stop-search {
       width: 100%;
-      margin-bottom: 10px;
+      margin-bottom: 12px;
     }
 
     .stops-list {
       list-style: none;
-      max-height: 410px;
+      max-height: 440px;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 8px;
     }
 
     .stop-item {
-      padding: 8px 10px;
-      border-radius: 8px;
+      padding: 11px 12px;
+      border-radius: 10px;
       background: var(--surface-2);
       border: 1px solid var(--border);
-      font-size: 0.86rem;
+      font-size: 1.02rem;
       cursor: pointer;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
     }
 
     .stop-item:hover {
@@ -83,12 +84,12 @@
     .stop-name-wrap {
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 3px;
       min-width: 0;
     }
 
     .stop-dir {
-      font-size: 0.74rem;
+      font-size: 0.88rem;
       color: var(--text-muted);
     }
 
@@ -96,23 +97,29 @@
       display: flex;
       align-items: center;
       gap: 8px;
+      flex-shrink: 0;
     }
 
     .fav-btn {
       border: 1px solid var(--border);
       background: transparent;
       color: var(--text-muted);
-      border-radius: 6px;
-      padding: 2px 7px;
-      font-size: 0.85rem;
+      border-radius: 8px;
+      padding: 6px 12px;
+      min-height: 40px;
+      min-width: 40px;
+      font-size: 1.15rem;
       cursor: pointer;
       line-height: 1.2;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
 
     .fav-btn.is-fav {
       color: #fbbf24;
-      border-color: rgba(251, 191, 36, 0.5);
-      background: rgba(251, 191, 36, 0.12);
+      border-color: rgba(251, 191, 36, 0.55);
+      background: rgba(251, 191, 36, 0.14);
     }
 
     .fav-stops-bar {
@@ -124,12 +131,13 @@
     }
 
     .fav-stop-chip {
-      padding: 5px 11px;
+      padding: 9px 14px;
+      min-height: 42px;
       border-radius: 999px;
       border: 1px solid var(--border);
       background: var(--surface-2);
       color: var(--text);
-      font-size: 0.82rem;
+      font-size: 0.98rem;
       font-weight: 600;
       cursor: pointer;
     }
@@ -141,18 +149,19 @@
     }
 
     .nearest-info {
-      font-size: 0.84rem;
-      color: #93c5fd;
-      background: rgba(59, 130, 246, 0.12);
-      border: 1px solid rgba(59, 130, 246, 0.35);
-      border-radius: 8px;
-      padding: 7px 10px;
+      font-size: 1rem;
+      line-height: 1.5;
+      color: #dbeafe;
+      background: rgba(59, 130, 246, 0.14);
+      border: 1px solid rgba(59, 130, 246, 0.4);
+      border-radius: 10px;
+      padding: 10px 12px;
     }
 
     .arrival-card {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 10px;
     }
 
     .arrival-list {
@@ -162,18 +171,19 @@
     }
 
     .arrival-chip {
-      padding: 6px 12px;
+      padding: 9px 14px;
       border-radius: 10px;
       background: var(--surface-2);
       border: 1px solid var(--border);
-      font-size: 0.88rem;
-      font-weight: 600;
+      font-size: 1.12rem;
+      font-weight: 700;
     }
 
     .arrival-chip.is-current-route {
       background: var(--on-bg);
       border-color: var(--on-border);
       color: #4ade80;
+      font-size: 1.2rem;
     }
 
     .rozklad-grid {
@@ -187,51 +197,53 @@
       background: var(--surface-2);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 12px;
+      padding: 14px;
     }
 
     .rozklad-dir h3 {
-      margin-bottom: 8px;
-      font-size: 0.9rem;
+      margin-bottom: 10px;
+      font-size: 1.05rem;
     }
 
     .rozklad-next {
-      font-size: 0.82rem;
+      font-size: 1rem;
       color: #4ade80;
-      margin-bottom: 8px;
-      font-weight: 600;
+      margin-bottom: 10px;
+      font-weight: 700;
     }
 
     .rozklad-hours {
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      font-size: 0.82rem;
+      gap: 8px;
+      font-size: 1.05rem;
       font-variant-numeric: tabular-nums;
     }
 
     .rozklad-row {
       display: flex;
-      gap: 8px;
+      gap: 10px;
       align-items: baseline;
     }
 
     .rozklad-hour {
       font-weight: 700;
-      min-width: 24px;
-      color: var(--text-muted);
+      min-width: 30px;
+      color: var(--text);
     }
 
     .rozklad-mins {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
+      gap: 10px;
     }
 
     .rozklad-min.is-next {
       color: #4ade80;
+      background: rgba(34, 197, 94, 0.25);
+      padding: 1px 6px;
+      border-radius: 6px;
       font-weight: 700;
-      text-decoration: underline;
     }
 
     .rozklad-min.is-past {
@@ -239,7 +251,7 @@
     }
 
     .stop-idx {
-      font-size: 0.75rem;
+      font-size: 0.88rem;
       color: var(--text-muted);
       font-variant-numeric: tabular-nums;
     }
@@ -248,9 +260,9 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 4px 10px;
+      padding: 6px 12px;
       border-radius: 999px;
-      font-size: 0.82rem;
+      font-size: 0.95rem;
       font-weight: 600;
       background: var(--surface-2);
       border: 1px solid var(--border);
@@ -264,26 +276,26 @@
 
     .bus-marker-wrap {
       position: relative;
-      width: 34px;
-      height: 34px;
+      width: 42px;
+      height: 42px;
       display: flex;
       align-items: center;
       justify-content: center;
     }
 
     .bus-marker {
-      width: 26px;
-      height: 26px;
+      width: 32px;
+      height: 32px;
       background: #22c55e;
       color: #0b0f17;
       font-weight: 800;
-      font-size: 11px;
-      border: 2px solid #fff;
+      font-size: 14px;
+      border: 2.5px solid #fff;
       border-radius: 999px;
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
       z-index: 2;
     }
 
@@ -310,11 +322,16 @@
     .bus-arrow {
       width: 0;
       height: 0;
-      border-left: 5px solid transparent;
-      border-right: 5px solid transparent;
-      border-bottom: 8px solid #ffffff;
-      filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
-      margin-top: -3px;
+      border-left: 6px solid transparent;
+      border-right: 6px solid transparent;
+      border-bottom: 10px solid #ffffff;
+      filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
+      margin-top: -4px;
+    }
+
+    .leaflet-popup-content {
+      font-size: 15px;
+      line-height: 1.45;
     }
 
     @media (max-width: 820px) {
@@ -323,7 +340,7 @@
       }
 
       #map {
-        height: 360px;
+        height: 400px;
       }
     }
   </style>
@@ -837,9 +854,9 @@
         if (!marker) continue;
         const isSelected = String(stop.id) === String(state.selectedStopId);
         marker.setStyle({
-          radius: isSelected ? 8 : 5,
+          radius: isSelected ? 10 : 7,
           color: isSelected ? '#3b82f6' : '#ffffff',
-          weight: isSelected ? 3 : 1.5,
+          weight: isSelected ? 3 : 2,
           fillColor: isSelected ? '#fbbf24' : '#f59e0b',
         });
         if (isSelected) marker.bringToFront();
@@ -878,17 +895,17 @@
         ? (near.isApproaching === false ? ' · віддаляється' : typeof near.stopsAhead === 'number' ? ` · за ${near.stopsAhead} зуп.` : '')
         : '';
       const nearLine = near
-        ? `<br/><small style="color:#60a5fa">Найближча: ${near.vehicle.name || near.vehicle.id} (~${near.distMeters >= 1000 ? `${(near.distMeters / 1000).toFixed(2)} км` : `${Math.round(near.distMeters)} м`}${nearDir})</small>`
+        ? `<div style="margin-top:4px;color:#2563eb;font-weight:600;">Найближча: ${near.vehicle.name || near.vehicle.id} (~${near.distMeters >= 1000 ? `${(near.distMeters / 1000).toFixed(2)} км` : `${Math.round(near.distMeters)} м`}${nearDir})</div>`
         : '';
-      const dirInfo = stop.directionLabel ? `<br/><small style="color:#64748b">${stop.directionLabel}</small>` : '';
+      const dirInfo = stop.directionLabel ? `<div style="color:#475569;font-size:14px;">${stop.directionLabel}</div>` : '';
 
-      let arrHtml = '<br/><small>Немає активних рейсів</small>';
+      let arrHtml = '<div style="margin-top:4px;">Немає активних рейсів</div>';
       if (arrivals && arrivals.length > 0) {
         const top = arrivals.slice(0, 4).map((a) => `<b>№${a.shortName}</b> · ${formatArrivalTime(a.timeText)}`).join('<br/>');
-        arrHtml = `<div style="margin-top:4px;font-size:12px;">${top}</div>`;
+        arrHtml = `<div style="margin-top:6px;">${top}</div>`;
       }
 
-      marker.setPopupContent(`<b>${stop.name}</b>${dirInfo}${nearLine}${arrHtml}`);
+      marker.setPopupContent(`<b style="font-size:16px;">${stop.name}</b>${dirInfo}${nearLine}${arrHtml}`);
     }
 
     async function refreshArrivals() {
@@ -974,20 +991,20 @@
         const icon = L.divIcon({
           className: '',
           html: `<div class="bus-marker-wrap">${arrowHtml}<div class="bus-marker${isStale ? ' is-stale' : ''}${isNearest ? ' is-nearest' : ''}">${state.currentRoute?.shortName || '🚌'}</div></div>`,
-          iconSize: [34, 34],
-          iconAnchor: [17, 17],
+          iconSize: [42, 42],
+          iconAnchor: [21, 21],
         });
         const marker = L.marker([v.lat, v.lng], { icon });
         const speedStr = v.speed != null ? ` · ${v.speed} км/год` : '';
         const movedTimeStr = new Date(entry.lastMovedAt).toLocaleTimeString('uk-UA');
         const seenTimeStr = new Date(entry.lastSeenAt).toLocaleTimeString('uk-UA');
-        const nearBadge = isNearest ? `<br/><span style="color:#fbbf24;font-weight:700;">★ Найближча до обраної зупинки</span>` : '';
-        const staleWarn = isStale ? `<br/><span style="color:#fbbf24">Без руху ${Math.floor(staleSec / 60)} хв (зупинка або втрата GPS)</span>` : '';
+        const nearBadge = isNearest ? `<div style="color:#d97706;font-weight:700;margin-top:2px;">★ Найближча до обраної зупинки</div>` : '';
+        const staleWarn = isStale ? `<div style="color:#d97706;font-weight:600;margin-top:2px;">Без руху ${Math.floor(staleSec / 60)} хв (зупинка або втрата GPS)</div>` : '';
         marker.bindPopup(
-          `<b>${state.currentRoute?.name || 'Транспорт'}</b>${nearBadge}<br/>` +
-          `Борт: ${v.name || v.id}${speedStr}<br/>` +
+          `<b style="font-size:16px;">${state.currentRoute?.name || 'Транспорт'}</b>${nearBadge}<br/>` +
+          `Борт: <b>${v.name || v.id}</b>${speedStr}<br/>` +
           `Остання відмітка руху: <b>${movedTimeStr}</b><br/>` +
-          `<small>Отримано: ${seenTimeStr} (лаг GPS ~20–30 с)</small>${staleWarn}`
+          `<span>Отримано: ${seenTimeStr} (лаг GPS ~20–30 с)</span>${staleWarn}`
         );
         marker.addTo(state.vehiclesLayer);
       }
@@ -1060,13 +1077,13 @@
       for (const stop of state.stops) {
         if (!stop.lat || !stop.lng) continue;
         const marker = L.circleMarker([stop.lat, stop.lng], {
-          radius: 5,
+          radius: 7,
           color: '#ffffff',
-          weight: 1.5,
+          weight: 2,
           fillColor: '#f59e0b',
           fillOpacity: 0.95,
         });
-        marker.bindPopup(`<b>${stop.name}</b><br/><small>Завантаження прогнозу...</small>`);
+        marker.bindPopup(`<b style="font-size:16px;">${stop.name}</b><br/><span>Завантаження прогнозу...</span>`);
         marker.on('click', () => selectStop(stop, false));
         marker.addTo(state.stopsLayer);
         state.stopMarkers.set(stop.id, marker);
