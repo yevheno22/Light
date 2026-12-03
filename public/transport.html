@@ -80,6 +80,18 @@
       background: rgba(59, 130, 246, 0.16);
     }
 
+    .stop-name-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .stop-dir {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+
     .stop-actions {
       display: flex;
       align-items: center;
@@ -415,7 +427,7 @@
       staticMode: false,
       staticSnapshot: null,
       currentRoute: null,
-      routeTrack: null,
+      stopLoop: null,
       rozkladData: null,
       dayType: isWeekendNow ? 'weekends' : 'workdays',
       stops: [],
@@ -530,95 +542,128 @@
       return d > 180 ? 360 - d : d;
     }
 
-    function buildRouteTrack(route) {
-      const pts = [];
-      for (const line of (route.lines || [])) {
-        for (const p of line) {
-          if (Array.isArray(p) && p.length >= 2) {
-            const last = pts[pts.length - 1];
-            if (!last || last.lat !== p[0] || last.lng !== p[1]) {
-              pts.push({ lat: p[0], lng: p[1], cumDist: 0, segBearing: 0 });
-            }
+    function buildStopLoop(stops) {
+      const valid = (stops || []).filter((s) => typeof s.lat === 'number' && typeof s.lng === 'number');
+      if (valid.length < 2) return null;
+
+      const N = stops.length;
+      const segLen = new Array(N).fill(0);
+      const cumDist = new Array(N).fill(0);
+      const segBearing = new Array(N).fill(0);
+      let totalDist = 0;
+
+      for (let i = 0; i < N; i++) {
+        cumDist[i] = totalDist;
+        const a = stops[i];
+        const b = stops[(i + 1) % N];
+        if (typeof a.lat === 'number' && typeof b.lat === 'number') {
+          const d = haversineMeters(a.lat, a.lng, b.lat, b.lng);
+          segLen[i] = d;
+          segBearing[i] = bearingDeg(a.lat, a.lng, b.lat, b.lng);
+          totalDist += d;
+        }
+      }
+
+      // Find farthest stop from stops[0] to mark the turnaround terminal
+      let turnIdx = Math.floor(N / 2);
+      let maxFromStart = -1;
+      if (typeof stops[0].lat === 'number') {
+        for (let i = 1; i < N; i++) {
+          if (typeof stops[i].lat !== 'number') continue;
+          const d = haversineMeters(stops[0].lat, stops[0].lng, stops[i].lat, stops[i].lng);
+          if (d > maxFromStart) {
+            maxFromStart = d;
+            turnIdx = i;
           }
         }
       }
-      if (pts.length < 2) return null;
 
-      let totalDist = 0;
-      for (let i = 0; i < pts.length; i++) {
-        pts[i].cumDist = totalDist;
-        const next = pts[(i + 1) % pts.length];
-        pts[i].segBearing = bearingDeg(pts[i].lat, pts[i].lng, next.lat, next.lng);
-        if (i < pts.length - 1) {
-          totalDist += haversineMeters(pts[i].lat, pts[i].lng, next.lat, next.lng);
-        }
-      }
-      const closeDist = haversineMeters(pts[pts.length - 1].lat, pts[pts.length - 1].lng, pts[0].lat, pts[0].lng);
-      totalDist += closeDist;
-
-      return { pts, totalDist };
+      return { stops, N, segLen, cumDist, segBearing, totalDist, turnIdx };
     }
 
-    function snapPointToTrack(lat, lng, azimuth, track) {
-      if (!track || !track.pts.length) return null;
-      let bestIdx = 0;
+    function snapVehicleToStopLoop(lat, lng, azimuth, loop) {
+      if (!loop || loop.N < 2) return null;
+      const mPerDegLat = 111320;
+      const mPerDegLng = 111320 * Math.cos((lat * Math.PI) / 180);
+
+      let best = null;
       let bestScore = Infinity;
 
-      for (let i = 0; i < track.pts.length; i++) {
-        const pt = track.pts[i];
-        const dist = haversineMeters(lat, lng, pt.lat, pt.lng);
+      for (let i = 0; i < loop.N; i++) {
+        const a = loop.stops[i];
+        const b = loop.stops[(i + 1) % loop.N];
+        if (typeof a.lat !== 'number' || typeof b.lat !== 'number') continue;
+
+        const bx = (b.lng - a.lng) * mPerDegLng;
+        const by = (b.lat - a.lat) * mPerDegLat;
+        const px = (lng - a.lng) * mPerDegLng;
+        const py = (lat - a.lat) * mPerDegLat;
+        const ab2 = bx * bx + by * by;
+        const t = ab2 > 0 ? Math.max(0, Math.min(1, (px * bx + py * by) / ab2)) : 0;
+        const perpDist = Math.hypot(px - t * bx, py - t * by);
+
         let penalty = 0;
         if (typeof azimuth === 'number') {
-          const ang = angleDiffDeg(azimuth, pt.segBearing);
-          // Penalize opposite direction lanes on two-way streets
-          if (ang > 90) penalty = 500 + (ang - 90) * 5;
-          else penalty = ang * 1.5;
+          const ang = angleDiffDeg(azimuth, loop.segBearing[i]);
+          if (ang > 95) penalty = 600 + (ang - 95) * 6;
+          else penalty = ang * 1.2;
         }
-        const score = dist + penalty;
+
+        const score = perpDist + penalty;
         if (score < bestScore) {
           bestScore = score;
-          bestIdx = i;
+          best = {
+            segIdx: i,
+            t,
+            cumDist: loop.cumDist[i] + t * loop.segLen[i],
+            perpDist,
+          };
         }
       }
 
-      return {
-        idx: bestIdx,
-        cumDist: track.pts[bestIdx].cumDist,
-        snapDist: haversineMeters(lat, lng, track.pts[bestIdx].lat, track.pts[bestIdx].lng),
-        angleDiff: typeof azimuth === 'number' ? angleDiffDeg(azimuth, track.pts[bestIdx].segBearing) : null,
-      };
+      return best;
     }
 
     function getNearestVehicleForStop(stop) {
       if (!stop || state.staticMode || !state.lastVehicles.length) return null;
 
-      const track = state.routeTrack;
-      if (track && typeof stop.trackCumDist === 'number') {
+      const loop = state.stopLoop;
+      if (loop && typeof stop.cumDist === 'number') {
         let best = null;
         for (const v of state.lastVehicles) {
           if (!v.lat || !v.lng) continue;
-          const snap = snapPointToTrack(v.lat, v.lng, v.azimuth, track);
+          const snap = snapVehicleToStopLoop(v.lat, v.lng, v.azimuth, loop);
           if (!snap) continue;
 
-          // Distance along the route polyline ahead of the vehicle to the stop
           const routeDistAhead =
-            stop.trackCumDist >= snap.cumDist
-              ? stop.trackCumDist - snap.cumDist
-              : track.totalDist - snap.cumDist + stop.trackCumDist;
+            stop.cumDist >= snap.cumDist
+              ? stop.cumDist - snap.cumDist
+              : loop.totalDist - snap.cumDist + stop.cumDist;
 
-          // If vehicle just passed the stop (within last ~600m behind it), treat it as passed/away
-          const distBehind = track.totalDist - routeDistAhead;
-          const justPassed = distBehind > 0 && distBehind < 600 && routeDistAhead > track.totalDist * 0.65;
-          const isApproaching = justPassed ? false : true;
+          let stopsAhead = (stop.idx - snap.segIdx + loop.N) % loop.N;
+          if (snap.segIdx === stop.idx && snap.t > 0.15) {
+            stopsAhead = loop.N;
+          } else if (snap.segIdx === stop.idx && snap.t <= 0.15) {
+            stopsAhead = 0;
+          }
 
-          if (!best || (best.isApproaching === false && isApproaching) || (isApproaching === best.isApproaching && routeDistAhead < best.distMeters)) {
-            best = { vehicle: v, distMeters: justPassed ? distBehind : routeDistAhead, isApproaching };
+          const distBehind = loop.totalDist - routeDistAhead;
+          const justPassed = distBehind > 0 && distBehind < 600 && routeDistAhead > loop.totalDist * 0.65;
+          const isApproaching = !justPassed;
+
+          if (!best || (!best.isApproaching && isApproaching) || (isApproaching === best.isApproaching && routeDistAhead < best.distMeters)) {
+            best = {
+              vehicle: v,
+              distMeters: justPassed ? distBehind : routeDistAhead,
+              stopsAhead,
+              isApproaching,
+            };
           }
         }
         if (best) return best;
       }
 
-      // Fallback to straight-line if track unavailable
+      // Fallback to straight-line if stop loop unavailable
       let bestAny = null;
       let bestDist = Infinity;
       for (const v of state.lastVehicles) {
@@ -626,7 +671,7 @@
         const d = haversineMeters(stop.lat, stop.lng, v.lat, v.lng);
         if (d < bestDist) {
           bestDist = d;
-          bestAny = { vehicle: v, distMeters: d, isApproaching: null };
+          bestAny = { vehicle: v, distMeters: d, stopsAhead: null, isApproaching: null };
         }
       }
       return bestAny;
@@ -679,9 +724,12 @@
         btn.className = `fav-stop-chip${String(stop.id) === String(state.selectedStopId) ? ' active' : ''}`;
         const near = getNearestVehicleForStop(stop);
         const nearLabel = near
-          ? ` · ${near.distMeters >= 1000 ? `${(near.distMeters / 1000).toFixed(1)} км` : `${Math.round(near.distMeters)} м`}`
+          ? (near.isApproaching === false
+              ? ` · проїхала`
+              : ` · ${near.distMeters >= 1000 ? `${(near.distMeters / 1000).toFixed(1)} км` : `${Math.round(near.distMeters)} м`}`)
           : '';
-        btn.textContent = `★ ${stop.name}${nearLabel}`;
+        const dirShort = stop.isDuplicateName && stop.directionLabel ? ` (${stop.directionLabel})` : '';
+        btn.textContent = `★ ${stop.name}${dirShort}${nearLabel}`;
         btn.addEventListener('click', () => selectStop(stop, true));
         els.favStopsBar.appendChild(btn);
       }
@@ -695,7 +743,7 @@
         els.nearestInfo.classList.add('hidden');
         return;
       }
-      const { vehicle: nearest, distMeters: minDist, isApproaching } = near;
+      const { vehicle: nearest, distMeters: minDist, stopsAhead, isApproaching } = near;
 
       const hist = state.vehicleHistory.get(String(nearest.id));
       const nowMs = Date.now();
@@ -708,21 +756,23 @@
 
       if (isApproaching === false) {
         els.nearestInfo.classList.remove('hidden');
-        els.nearestInfo.textContent = `Найближча (${nearest.name || nearest.id}): ~${distLabel} · віддаляється (уже проїхала або їде в інший бік · остання відмітка: ${movedTimeStr}${staleNote})`;
+        els.nearestInfo.textContent = `Найближча (${nearest.name || nearest.id}): ~${distLabel} позаду · віддаляється (уже проїхала · остання відмітка: ${movedTimeStr}${staleNote})`;
         return;
       }
 
-      const speedKmh = nearest.speed && nearest.speed > 5 ? nearest.speed : 25;
-      // Account for ~25s typical GPS reporting lag + polling age
+      // Clamp instantaneous GPS speed for lag-offset calculation only; use urban average 20 km/h + 20s/stop for ETA
+      const instSpeedKmh = Math.min(50, Math.max(0, Number(nearest.speed) || 0));
+      const speedFact = instSpeedKmh > 2 ? `їде ${instSpeedKmh} км/год` : 'стоїть / рушає';
       const effectiveLagSec = 25 + ageSec;
-      const lagOffsetMeters = (speedKmh / 3.6) * effectiveLagSec;
+      const lagOffsetMeters = (instSpeedKmh / 3.6) * effectiveLagSec;
       const minEstMeters = Math.max(0, Math.round(minDist - lagOffsetMeters));
-      const maxEstMeters = Math.round(minDist + 100);
-      const etaMin = Math.max(1, Math.round(minEstMeters / (speedKmh / 3.6) / 60));
-      const dirLabel = isApproaching === true ? 'прямує до зупинки · ' : '';
+      const avgSpeedMs = 20 / 3.6;
+      const stopsDelaySec = Math.max(0, (stopsAhead || 1) - 1) * 20;
+      const etaMin = Math.max(1, Math.round((minEstMeters / avgSpeedMs + stopsDelaySec) / 60));
+      const stopsText = typeof stopsAhead === 'number' ? ` · за ${stopsAhead} зуп.` : '';
 
       els.nearestInfo.classList.remove('hidden');
-      els.nearestInfo.textContent = `Найближча (${nearest.name || nearest.id}): ${dirLabel}~${distLabel} (з лагом GPS: ${minEstMeters}–${maxEstMeters} м · ~${etaMin} хв, ${nearest.speed ?? '—'} км/год, відмітка: ${movedTimeStr}${staleNote})`;
+      els.nearestInfo.textContent = `Найближча (${nearest.name || nearest.id}): ~${distLabel} по маршруту${stopsText} · орієнтовно ~${etaMin} хв (${speedFact}, відмітка: ${movedTimeStr}${staleNote})`;
     }
 
     function renderStopsList(filterText = '') {
@@ -735,8 +785,19 @@
         const li = document.createElement('li');
         li.className = `stop-item${String(stop.id) === String(state.selectedStopId) ? ' active' : ''}`;
 
+        const nameWrap = document.createElement('div');
+        nameWrap.className = 'stop-name-wrap';
+
         const name = document.createElement('span');
         name.textContent = stop.name;
+        nameWrap.appendChild(name);
+
+        if (stop.directionLabel) {
+          const dir = document.createElement('span');
+          dir.className = 'stop-dir';
+          dir.textContent = stop.directionLabel;
+          nameWrap.appendChild(dir);
+        }
 
         const actions = document.createElement('div');
         actions.className = 'stop-actions';
@@ -759,7 +820,7 @@
         actions.appendChild(idx);
         actions.appendChild(favBtn);
 
-        li.appendChild(name);
+        li.appendChild(nameWrap);
         li.appendChild(actions);
 
         li.addEventListener('click', () => {
@@ -788,7 +849,7 @@
     async function selectStop(stop, centerMap = false) {
       state.selectedStopId = String(stop.id);
       localStorage.setItem(STOP_STORAGE_KEY, state.selectedStopId);
-      els.selectedStopLabel.textContent = stop.name;
+      els.selectedStopLabel.textContent = stop.directionLabel ? `${stop.name} (${stop.directionLabel})` : stop.name;
       updateFavButtonState();
       updateStopMarkerStyles();
       renderFavStopsBar();
@@ -813,10 +874,13 @@
       if (!stop || !marker) return;
 
       const near = getNearestVehicleForStop(stop);
-      const nearDir = near ? (near.isApproaching === false ? ' · віддаляється' : near.isApproaching === true ? ' · їде до вас' : '') : '';
+      const nearDir = near
+        ? (near.isApproaching === false ? ' · віддаляється' : typeof near.stopsAhead === 'number' ? ` · за ${near.stopsAhead} зуп.` : '')
+        : '';
       const nearLine = near
         ? `<br/><small style="color:#60a5fa">Найближча: ${near.vehicle.name || near.vehicle.id} (~${near.distMeters >= 1000 ? `${(near.distMeters / 1000).toFixed(2)} км` : `${Math.round(near.distMeters)} м`}${nearDir})</small>`
         : '';
+      const dirInfo = stop.directionLabel ? `<br/><small style="color:#64748b">${stop.directionLabel}</small>` : '';
 
       let arrHtml = '<br/><small>Немає активних рейсів</small>';
       if (arrivals && arrivals.length > 0) {
@@ -824,7 +888,7 @@
         arrHtml = `<div style="margin-top:4px;font-size:12px;">${top}</div>`;
       }
 
-      marker.setPopupContent(`<b>${stop.name}</b>${nearLine}${arrHtml}`);
+      marker.setPopupContent(`<b>${stop.name}</b>${dirInfo}${nearLine}${arrHtml}`);
     }
 
     async function refreshArrivals() {
@@ -950,13 +1014,27 @@
         live = data.live;
       }
       state.currentRoute = route;
-      state.routeTrack = buildRouteTrack(route);
+      state.stopLoop = buildStopLoop(route.stops);
+      const nameCounts = new Map();
+      for (const s of route.stops) {
+        const k = s.name.trim().toLowerCase();
+        nameCounts.set(k, (nameCounts.get(k) || 0) + 1);
+      }
       state.stops = route.stops.map((s, idx) => {
-        const prev = route.stops[(idx - 1 + route.stops.length) % route.stops.length];
-        const next = route.stops[(idx + 1) % route.stops.length];
-        const stopAzimuth = prev && next ? bearingDeg(prev.lat, prev.lng, next.lat, next.lng) : null;
-        const snapped = state.routeTrack ? snapPointToTrack(s.lat, s.lng, stopAzimuth, state.routeTrack) : null;
-        return { ...s, idx, trackCumDist: snapped ? snapped.cumDist : null };
+        let directionLabel = '';
+        if (state.stopLoop) {
+          const termName = idx < state.stopLoop.turnIdx
+            ? route.stops[state.stopLoop.turnIdx].name
+            : route.stops[0].name;
+          directionLabel = `→ ${termName}`;
+        }
+        return {
+          ...s,
+          idx,
+          cumDist: state.stopLoop ? state.stopLoop.cumDist[idx] : null,
+          directionLabel,
+          isDuplicateName: (nameCounts.get(s.name.trim().toLowerCase()) || 0) > 1,
+        };
       });
       els.routeHeading.textContent = route.name || `Маршрут ${route.shortName}`;
       els.routeMeta.textContent = route.price ? `Проїзд: ${route.price} грн` : '';
