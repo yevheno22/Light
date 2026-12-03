@@ -774,8 +774,7 @@
       if (route.schedule) {
         els.scheduleNote.classList.add('hidden');
       } else {
-        els.scheduleNote.textContent = `Для маршруту "${route.shortName}" DozoR City не публікує розклад відправлень (shd: null) — доступні карта, усі ${route.stops.length} зупинок та живий GPS-рух.`;
-        els.scheduleNote.classList.remove('hidden');
+        els.scheduleNote.classList.add('hidden');
       }
 
       state.routeLayer.clearLayers();
