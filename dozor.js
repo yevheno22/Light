@@ -104,7 +104,7 @@ async function getLiveVehicles(routeId) {
       for (const dv of item.dvs) {
         vehicles.push({
           id: dv.id,
-          name: dv.nm || '',
+          name: dv.gNb || dv.nm || '',
           lat: dv.loc?.lat,
           lng: dv.loc?.lng,
           speed: dv.spd ?? null,
@@ -115,7 +115,7 @@ async function getLiveVehicles(routeId) {
     } else if (item.loc) {
       vehicles.push({
         id: item.id,
-        name: item.nm || '',
+        name: item.gNb || item.nm || '',
         lat: item.loc.lat,
         lng: item.loc.lng,
         speed: item.spd ?? null,

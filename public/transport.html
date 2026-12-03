@@ -250,7 +250,18 @@
       color: #4ade80;
     }
 
+    .bus-marker-wrap {
+      position: relative;
+      width: 34px;
+      height: 34px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
     .bus-marker {
+      width: 26px;
+      height: 26px;
       background: #22c55e;
       color: #0b0f17;
       font-weight: 800;
@@ -261,6 +272,31 @@
       align-items: center;
       justify-content: center;
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+      z-index: 2;
+    }
+
+    .bus-marker.is-stale {
+      background: #f59e0b;
+    }
+
+    .bus-arrow-ring {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    .bus-arrow {
+      width: 0;
+      height: 0;
+      border-left: 5px solid transparent;
+      border-right: 5px solid transparent;
+      border-bottom: 8px solid #ffffff;
+      filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+      margin-top: -3px;
     }
 
     @media (max-width: 820px) {
@@ -380,6 +416,7 @@
       selectedStopId: localStorage.getItem(STOP_STORAGE_KEY) || null,
       lastVehicles: [],
       lastLiveFetchedAt: 0,
+      vehicleHistory: new Map(),
       map: null,
       routeLayer: null,
       stopsLayer: null,
@@ -535,7 +572,13 @@
         return;
       }
 
-      const ageSec = state.lastLiveFetchedAt ? Math.max(0, Math.round((Date.now() - state.lastLiveFetchedAt) / 1000)) : 0;
+      const hist = state.vehicleHistory.get(String(nearest.id));
+      const nowMs = Date.now();
+      const ageSec = state.lastLiveFetchedAt ? Math.max(0, Math.round((nowMs - state.lastLiveFetchedAt) / 1000)) : 0;
+      const movedSec = hist ? Math.max(0, Math.round((nowMs - hist.lastMovedAt) / 1000)) : 0;
+      const movedTimeStr = hist ? new Date(hist.lastMovedAt).toLocaleTimeString('uk-UA') : '—';
+      const staleNote = movedSec >= 120 ? ` · ⚠️ без руху ${Math.floor(movedSec / 60)} хв` : '';
+
       const speedKmh = nearest.speed && nearest.speed > 5 ? nearest.speed : 25;
       // Account for ~25s typical GPS reporting lag + polling age
       const effectiveLagSec = 25 + ageSec;
@@ -546,7 +589,7 @@
       const etaMin = Math.max(1, Math.round(minEstMeters / (speedKmh / 3.6) / 60));
 
       els.nearestInfo.classList.remove('hidden');
-      els.nearestInfo.textContent = `Найближча маршрутка (${nearest.name || nearest.id}): ~${distLabel} (з урахуванням лагу GPS може бути вже за ${minEstMeters}–${maxEstMeters} м · орієнтовно ~${etaMin} хв, швидкість ${nearest.speed ?? '—'} км/год, оновлено ${ageSec} с тому)`;
+      els.nearestInfo.textContent = `Найближча (${nearest.name || nearest.id}): ~${distLabel} (з урахуванням лагу GPS: ${minEstMeters}–${maxEstMeters} м · ~${etaMin} хв, ${nearest.speed ?? '—'} км/год, остання відмітка руху: ${movedTimeStr}${staleNote})`;
     }
 
     function renderStopsList(filterText = '') {
@@ -657,8 +700,9 @@
     }
 
     function updateVehiclesOnMap(live) {
+      const nowMs = Date.now();
       state.lastVehicles = live?.vehicles || [];
-      state.lastLiveFetchedAt = Date.now();
+      state.lastLiveFetchedAt = nowMs;
       state.vehiclesLayer.clearLayers();
       const count = live?.count || 0;
       els.liveCountPill.classList.toggle('has-vehicles', count > 0);
@@ -668,14 +712,39 @@
 
       for (const v of state.lastVehicles) {
         if (!v.lat || !v.lng) continue;
+        const vid = String(v.id);
+        const prev = state.vehicleHistory.get(vid);
+        const moved = !prev || prev.lat !== v.lat || prev.lng !== v.lng;
+        const entry = {
+          lat: v.lat,
+          lng: v.lng,
+          lastMovedAt: moved ? nowMs : prev.lastMovedAt,
+          lastSeenAt: nowMs,
+        };
+        state.vehicleHistory.set(vid, entry);
+
+        const staleSec = Math.round((nowMs - entry.lastMovedAt) / 1000);
+        const isStale = staleSec >= 120;
+        const arrowHtml = v.azimuth != null
+          ? `<div class="bus-arrow-ring" style="transform: rotate(${v.azimuth}deg)"><div class="bus-arrow"></div></div>`
+          : '';
         const icon = L.divIcon({
-          className: 'bus-marker',
-          html: state.currentRoute?.shortName || '🚌',
-          iconSize: [28, 28],
+          className: '',
+          html: `<div class="bus-marker-wrap">${arrowHtml}<div class="bus-marker${isStale ? ' is-stale' : ''}">${state.currentRoute?.shortName || '🚌'}</div></div>`,
+          iconSize: [34, 34],
+          iconAnchor: [17, 17],
         });
         const marker = L.marker([v.lat, v.lng], { icon });
         const speedStr = v.speed != null ? ` · ${v.speed} км/год` : '';
-        marker.bindPopup(`<b>${state.currentRoute?.name || 'Транспорт'}</b><br/>Борт: ${v.name || v.id}${speedStr}<br/><small>GPS-дані оновлюються із затримкою ~20–30 с</small>`);
+        const movedTimeStr = new Date(entry.lastMovedAt).toLocaleTimeString('uk-UA');
+        const seenTimeStr = new Date(entry.lastSeenAt).toLocaleTimeString('uk-UA');
+        const staleWarn = isStale ? `<br/><span style="color:#fbbf24">Без руху ${Math.floor(staleSec / 60)} хв (зупинка або втрата GPS)</span>` : '';
+        marker.bindPopup(
+          `<b>${state.currentRoute?.name || 'Транспорт'}</b><br/>` +
+          `Борт: ${v.name || v.id}${speedStr}<br/>` +
+          `Остання відмітка руху: <b>${movedTimeStr}</b><br/>` +
+          `<small>Отримано: ${seenTimeStr} (лаг GPS ~20–30 с)</small>${staleWarn}`
+        );
         marker.addTo(state.vehiclesLayer);
       }
 

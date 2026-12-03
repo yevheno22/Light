@@ -399,10 +399,10 @@ export default {
         for (const item of (liveJson.data || [])) {
           if (Array.isArray(item.dvs)) {
             for (const dv of item.dvs) {
-              vehicles.push({ id: dv.id, name: dv.nm || '', lat: dv.loc?.lat, lng: dv.loc?.lng, speed: dv.spd ?? null });
+              vehicles.push({ id: dv.id, name: dv.gNb || dv.nm || '', lat: dv.loc?.lat, lng: dv.loc?.lng, speed: dv.spd ?? null, azimuth: dv.azi ?? null });
             }
           } else if (item.loc) {
-            vehicles.push({ id: item.id, name: item.nm || '', lat: item.loc.lat, lng: item.loc.lng, speed: item.spd ?? null });
+            vehicles.push({ id: item.id, name: item.gNb || item.nm || '', lat: item.loc.lat, lng: item.loc.lng, speed: item.spd ?? null, azimuth: item.azi ?? null });
           }
         }
         return jsonResponse({ route, live: { routeId: route.id, count: vehicles.length, vehicles, fetchedAt: new Date().toISOString() } });
@@ -415,10 +415,10 @@ export default {
         for (const item of (liveJson.data || [])) {
           if (Array.isArray(item.dvs)) {
             for (const dv of item.dvs) {
-              vehicles.push({ id: dv.id, name: dv.nm || '', lat: dv.loc?.lat, lng: dv.loc?.lng, speed: dv.spd ?? null });
+              vehicles.push({ id: dv.id, name: dv.gNb || dv.nm || '', lat: dv.loc?.lat, lng: dv.loc?.lng, speed: dv.spd ?? null, azimuth: dv.azi ?? null });
             }
           } else if (item.loc) {
-            vehicles.push({ id: item.id, name: item.nm || '', lat: item.loc.lat, lng: item.loc.lng, speed: item.spd ?? null });
+            vehicles.push({ id: item.id, name: item.gNb || item.nm || '', lat: item.loc.lat, lng: item.loc.lng, speed: item.spd ?? null, azimuth: item.azi ?? null });
           }
         }
         return jsonResponse({ routeId, count: vehicles.length, vehicles, fetchedAt: new Date().toISOString() });
