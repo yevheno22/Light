@@ -351,7 +351,13 @@
 
     const STOP_STORAGE_KEY = 'dozor_selected_stop_v1';
     const FAV_STOPS_KEY = 'dozor_fav_stops_v1';
+    const WORKER_API_URL = 'https://light-api.yevheno22.workers.dev';
+    const isGitHubPages = window.location.hostname.endsWith('github.io');
     const isWeekendNow = [0, 6].includes(new Date().getDay());
+
+    function apiUrl(endpointPath) {
+      return isGitHubPages ? `${WORKER_API_URL}${endpointPath}` : `/api${endpointPath}`;
+    }
 
     function loadFavStops() {
       try {
@@ -364,7 +370,7 @@
     }
 
     const state = {
-      staticMode: window.location.hostname.endsWith('github.io'),
+      staticMode: false,
       staticSnapshot: null,
       currentRoute: null,
       rozkladData: null,
@@ -423,25 +429,23 @@
     }
 
     async function loadRoutesList() {
-      if (!state.staticMode) {
-        try {
-          const res = await fetch('/api/dozor/routes');
-          const contentType = res.headers.get('content-type') || '';
-          if (res.ok && contentType.includes('application/json')) {
-            const data = await res.json();
-            els.routeSelect.innerHTML = '';
-            for (const r of data.routes) {
-              const opt = document.createElement('option');
-              opt.value = r.id;
-              opt.textContent = r.name || r.shortName;
-              if (r.shortName === '54') opt.selected = true;
-              els.routeSelect.appendChild(opt);
-            }
-            return;
+      try {
+        const res = await fetch(apiUrl('/dozor/routes'));
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && contentType.includes('application/json')) {
+          const data = await res.json();
+          els.routeSelect.innerHTML = '';
+          for (const r of data.routes) {
+            const opt = document.createElement('option');
+            opt.value = r.id;
+            opt.textContent = r.name || r.shortName;
+            if (r.shortName === '54') opt.selected = true;
+            els.routeSelect.appendChild(opt);
           }
-        } catch {
-          // Fallback to static snapshot below
+          return;
         }
+      } catch {
+        // Fallback to static snapshot below
       }
 
       state.staticMode = true;
@@ -618,7 +622,7 @@
         return;
       }
       try {
-        const res = await fetch(`/api/dozor/arrival?stopId=${encodeURIComponent(state.selectedStopId)}`);
+        const res = await fetch(apiUrl(`/dozor/arrival?stopId=${encodeURIComponent(state.selectedStopId)}`));
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Помилка прогнозу');
 
@@ -687,7 +691,7 @@
         route = snap.route;
         live = { count: 0, vehicles: [] };
       } else {
-        const res = await fetch(`/api/dozor/route?q=${encodeURIComponent(query)}`);
+        const res = await fetch(apiUrl(`/dozor/route?q=${encodeURIComponent(query)}`));
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Помилка завантаження маршруту');
         route = data.route;
@@ -762,7 +766,7 @@
         return;
       }
       try {
-        const res = await fetch(`/api/rozklad/route?q=${encodeURIComponent(shortName)}`);
+        const res = await fetch(apiUrl(`/rozklad/route?q=${encodeURIComponent(shortName)}`));
         if (!res.ok) {
           state.rozkladData = null;
           els.rozkladSourceHint.textContent = 'На khm.rozklad.in.ua розклад для цього маршруту відсутній';
@@ -840,7 +844,7 @@
 
     async function refreshLive() {
       if (!state.currentRoute || state.staticMode) return;
-      const res = await fetch(`/api/dozor/live?routeId=${encodeURIComponent(state.currentRoute.id)}`);
+      const res = await fetch(apiUrl(`/dozor/live?routeId=${encodeURIComponent(state.currentRoute.id)}`));
       const live = await res.json();
       if (res.ok) updateVehiclesOnMap(live);
       await refreshArrivals();

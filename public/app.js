@@ -2,6 +2,7 @@
 
 const STORAGE_KEY = 'hoe_selected_subqueues_v2';
 const LEGACY_STORAGE_KEY = 'hoe_selected_subqueue';
+const WORKER_API_URL = 'https://light-api.yevheno22.workers.dev';
 
 function loadSavedQueues() {
   try {
@@ -891,8 +892,17 @@ async function fetchSchedulePayload(forceRefresh) {
         return { data: await res.json(), mode: 'api' };
       }
     } catch {
-      // Fallback to static snapshot below
+      // Fallback below
     }
+  }
+
+  try {
+    const workerRes = await fetch(`${WORKER_API_URL}/schedule?t=${Date.now()}`);
+    if (workerRes.ok) {
+      return { data: await workerRes.json(), mode: 'worker' };
+    }
+  } catch {
+    // Fallback to static snapshot below
   }
 
   const staticRes = await fetch(`data/schedule.json?t=${Date.now()}`);
@@ -916,7 +926,7 @@ async function loadSchedule(forceRefresh = false) {
     }
 
     const fetchedTime = new Date(data.fetchedAt).toLocaleString('uk-UA');
-    const sourceLabel = mode === 'static' ? 'GitHub Pages snapshot' : 'hoe.com.ua';
+    const sourceLabel = mode === 'static' ? 'GitHub Pages snapshot' : mode === 'worker' ? 'hoe.com.ua live' : 'hoe.com.ua';
     els.syncStatus.textContent = `Оновлено (${sourceLabel}): ${fetchedTime}${data.cached ? ' (кеш)' : ''}`;
 
     if (data.stale && data.error) {
