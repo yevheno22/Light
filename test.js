@@ -107,6 +107,37 @@ test('parseHoeHtml parses real hoe.com.ua snapshot accurately', () => {
   }
 });
 
+test('parseHoeHtml supports Ukrainian month-name dates and prepositions in updated time', () => {
+  const sampleHtml = `
+    <div class="post">
+      <p>За розпорядженням НЕК «Укренерго» оновлено графік погодинних відключень (ГПВ) на 5 грудня (оновлено з 15:00):</p>
+      <p>Підчерга 1.1 – 15:00-18:00; 22:00-24:00.</p>
+      <p>Підчерга 4.1 – 13:00-15:00; 20:00-23:00.</p>
+      <hr />
+      <p>За розпорядженням НЕК «Укренерго» 05.12.2026 р. будуть застосовані ГПВ.</p>
+      <p>Підчерга 1.1 – 16:00-18:00.</p>
+      <p>Підчерга 4.1 – 20:00-22:00.</p>
+    </div>
+    <div class="content-sidebar"></div>
+  `;
+  const parsed = parseHoeHtml(sampleHtml);
+  const currentYear = new Date().getFullYear();
+  assert.equal(parsed.days.length, 1);
+  const day = parsed.days[0];
+  assert.equal(day.date, `${currentYear}-12-05`);
+  assert.equal(day.dateDisplay, `05.12.${currentYear}`);
+  assert.equal(day.isUpdated, true);
+  assert.equal(day.updatedAtText, '15:00');
+  assert.deepEqual(
+    day.queues['1.1'].off.map((x) => `${x.start}-${x.end}`),
+    ['15:00-18:00', '22:00-24:00']
+  );
+  assert.deepEqual(
+    day.queues['4.1'].off.map((x) => `${x.start}-${x.end}`),
+    ['13:00-15:00', '20:00-23:00']
+  );
+});
+
 test('HTTP server serves static assets and health endpoint', async () => {
   const server = createServer();
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

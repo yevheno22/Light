@@ -119,6 +119,58 @@ function computeLightIntervals(offIntervals) {
   return on;
 }
 
+const UK_MONTHS = {
+  'січня': 1,
+  'лютого': 2,
+  'березня': 3,
+  'квітня': 4,
+  'травня': 5,
+  'червня': 6,
+  'липня': 7,
+  'серпня': 8,
+  'вересня': 9,
+  'жовтня': 10,
+  'листопада': 11,
+  'грудня': 12,
+};
+
+function extractDateFromText(text, refDate = new Date()) {
+  const numMatch = text.match(/(\d{1,2})\.(\d{2})\.(\d{4})/);
+  if (numMatch) {
+    const dd = numMatch[1].padStart(2, '0');
+    const mm = numMatch[2];
+    const yyyy = numMatch[3];
+    return {
+      dateDisplay: `${dd}.${mm}.${yyyy}`,
+      dateIso: `${yyyy}-${mm}-${dd}`,
+    };
+  }
+
+  const wordMatch = text.match(
+    /(\d{1,2})\s+(січня|лютого|березня|квітня|травня|червня|липня|серпня|вересня|жовтня|листопада|грудня)(?:\s+(\d{4}))?/i
+  );
+  if (wordMatch) {
+    const dayNum = Number(wordMatch[1]);
+    const monthNum = UK_MONTHS[wordMatch[2].toLowerCase()];
+    if (dayNum >= 1 && dayNum <= 31 && monthNum) {
+      let year = wordMatch[3] ? Number(wordMatch[3]) : refDate.getFullYear();
+      if (!wordMatch[3]) {
+        const refMonth = refDate.getMonth() + 1;
+        if (monthNum === 1 && refMonth === 12) year += 1;
+        else if (monthNum === 12 && refMonth === 1) year -= 1;
+      }
+      const dd = String(dayNum).padStart(2, '0');
+      const mm = String(monthNum).padStart(2, '0');
+      return {
+        dateDisplay: `${dd}.${mm}.${year}`,
+        dateIso: `${year}-${mm}-${dd}`,
+      };
+    }
+  }
+
+  return null;
+}
+
 function parseHoeHtml(html) {
   const postStart = html.indexOf('<div class="post">');
   const sidebarStart = html.indexOf('<div class="content-sidebar"', postStart > -1 ? postStart : 0);
@@ -128,12 +180,10 @@ function parseHoeHtml(html) {
   const byDate = new Map();
   for (const section of content.split(/<hr\s*\/?>/i)) {
     const text = htmlToPlainText(section);
-    const dateMatch = text.match(/(\d{2}\.\d{2}\.\d{4})/);
-    if (!dateMatch) continue;
+    const dateInfo = extractDateFromText(text);
+    if (!dateInfo) continue;
 
-    const dateDisplay = dateMatch[1];
-    const [dd, mm, yyyy] = dateDisplay.split('.');
-    const dateIso = `${yyyy}-${mm}-${dd}`;
+    const { dateDisplay, dateIso } = dateInfo;
     const lines = text.split('\n');
     const queues = {};
 
@@ -160,7 +210,7 @@ function parseHoeHtml(html) {
       if (!queues[sq]) queues[sq] = { off: [], on: computeLightIntervals([]) };
     }
 
-    const updatedMatch = text.match(/оновлено\s+(\d{1,2}:\d{2})/i);
+    const updatedMatch = text.match(/оновлено(?:\s+(?:з|на|о|від))?\s+(\d{1,2}:\d{2})/i);
     if (!byDate.has(dateIso)) {
       byDate.set(dateIso, {
         date: dateIso,
